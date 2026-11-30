@@ -4,6 +4,8 @@
 //   /staff/        — приложение персонала (PWA): вызовы и заказы ресторана
 //   /              — портал администратора (вход на /login)
 // Данные — в DATA_DIR/db.json.
+import MenuVolume from './vendor/menu-volume.js';
+import { suggestLabels } from './menu-labels.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,6 +60,7 @@ const STATIC = {
   '/vendor/stats.js': 'vendor/stats.js',
   '/vendor/arrows.js': 'vendor/arrows.js',
   '/vendor/floor.js': 'vendor/floor.js',
+  '/vendor/menu-volume.js': 'vendor/menu-volume.js',
   '/vendor/menucats.js': 'vendor/menucats.js',
   // слайды инструкции установки приложения (ЛК → Персонал)
   '/staff/install/samsung-1.jpg': 'assets/install/samsung-1.jpg',
@@ -2981,6 +2984,14 @@ function managerSession(token) {
   return x;
 }
 
+async function managerTranslate(b) {
+  const { r } = managerSession(b.token);
+  const text = String(b.text || '').trim();
+  if (!text || text.length > 120 || !MLANGS.includes(b.source)) throw fail(400, 'Invalid menu label');
+  const targets = MLANGS.filter((l) => l !== b.source && (!r.langs?.length || r.langs.includes(l)));
+  return suggestLabels(text, b.source, targets, r.menu || [], MENU_TR);
+}
+
 function managerGet(b, q) {
   const { r } = managerSession(q.token);
   return {
@@ -3224,8 +3235,22 @@ const normText = (v, max) => (max > 300 ? String(v ?? '').replace(/[ \t]+/g, ' '
 const ltext = (o, max = 200) => Object.fromEntries(MLANGS.map((l) => [l, normText(o?.[l], max)]).filter(([, v]) => v));
 const trText = (o, max) => { const x = ltext(o, max); fillTr(x); return ltext(x, max); };
 // варианты (цена вместо основной: 0,33 л / 0,5 л) и допы (группы выбора с доплатой) — одинаковый вид из источника и из ЛК
+function optionLabel(option, limit) {
+  const label = ltext(option?.label, limit);
+  const amounts = MenuVolume.amounts(label);
+  const canonical = option?.volumeMl;
+  if (Number.isFinite(canonical) && MenuVolume.parse(canonical + ' ml') === canonical
+    && amounts.every(n => n === canonical)) {
+    return { volumeMl: canonical, label: MenuVolume.labels(canonical) };
+  }
+  if (amounts.length === 1 && amounts[0] !== null) {
+    return { volumeMl: amounts[0], label: MenuVolume.labels(amounts[0]) };
+  }
+  // Keep conflicting legacy amounts visible until the manager chooses a quantity.
+  return { label: trText(label, limit) };
+}
 const cleanOptions = (list) => (Array.isArray(list) ? list : []).map((o) => ({
-  key: String(o?.key ?? '').slice(0, 60) || uid(), label: trText(o?.label, 120), price: Math.max(0, Number(o?.price) || 0),
+  key: String(o?.key ?? '').slice(0, 60) || uid(), ...optionLabel(o, 120), price: Math.max(0, Number(o?.price) || 0),
 })).filter((o) => Object.keys(o.label).length).slice(0, 50);
 const cleanGroups = (list) => (Array.isArray(list) ? list : []).map((g) => ({
   id: String(g?.id ?? '').slice(0, 60) || uid(), name: trText(g?.name, 120), type: g?.type === 'many' ? 'many' : 'one', req: !!g?.req,
@@ -3307,7 +3332,7 @@ function applyRules(r) {
       });
       // варианты — только блюдам без своих вариантов
       if ((a.options || []).length && !(it.options || []).length) {
-        it.options = a.options.map((o, n) => ({ key: `r:${rule.id}:${n}`, label: { ...o.label }, price: o.price > 0 ? o.price : Number(it.price) || 0 }));
+        it.options = a.options.map((o, n) => ({ key: `r:${rule.id}:${n}`, ...optionLabel(o, 60), price: o.price > 0 ? o.price : Number(it.price) || 0 }));
       }
       for (const t of a.tags || []) {
         if (!keys.includes(t) || (it.tags || []).includes(t)) continue;
@@ -3325,7 +3350,7 @@ function cleanMenuRules(list, r) {
     match: cleanMatch(x?.match), exclude: strList(x?.exclude, 500, 40),
     add: {
       groups: cleanGroups(x?.add?.groups),
-      options: (Array.isArray(x?.add?.options) ? x.add.options : []).map((o) => ({ label: trText(o?.label, 60), price: Math.max(0, Number(o?.price) || 0) }))
+      options: (Array.isArray(x?.add?.options) ? x.add.options : []).map((o) => ({ ...optionLabel(o, 60), price: Math.max(0, Number(o?.price) || 0) }))
         .filter((o) => Object.keys(o.label).length).slice(0, 10),
       tags: strList(x?.add?.tags, 20, 40).filter((t) => keys.includes(t)),
     },
@@ -3523,6 +3548,8 @@ function mergeMenu(r, items) {
     seen.add(s.extId);
     const o = old.get(s.extId) || { id: uid(), cat: {}, name: {}, desc: {} };
     const sv = { ...srcView(s), tags: cleanField('tags', autoTags(r, s)) }, ovr = { ...(o.ovr || {}) }, src = {};
+    // Compare a legacy source snapshot and the new import in the same volume format.
+    if (Array.isArray(ovr.options)) ovr.options = cleanOptions(ovr.options);
     // своё фото из прежней версии ЛК — теперь правка поля «фото»
     if (o.photoManual && o.photo && !('photo' in ovr)) ovr.photo = sv.photo;
     const it = {
@@ -3565,7 +3592,10 @@ function applyMenuEdits(it, n, r) {
     if (keep.has(k) && k in ovr) ovr[k] = jclone(src[k]);
     if (!ed[k]) continue;
     const v = cleanField(k, getField(n, k));
-    if (sameVal(v, cleanField(k, getField(it, k)))) continue;
+    if (sameVal(v, cleanField(k, getField(it, k)))) {
+      if (k === 'options') setField(it, k, v);
+      continue;
+    }
     const now = k in ovr ? src[k] : cleanField(k, getField(it, k)); // что сейчас в источнике
     if (sameVal(v, now)) { delete ovr[k]; delete src[k]; } // вернули как в источнике
     else if (!(k in ovr)) { ovr[k] = jclone(now); src[k] = jclone(now); }
@@ -4829,6 +4859,7 @@ const PUBLIC = {
   'POST /api/guest/join-request': guestJoinRequest,
   'GET /api/manager/restaurant': managerGet,
   'POST /api/manager/restaurant': managerSave,
+  'POST /api/manager/translate': managerTranslate,
   'POST /api/manager/sync': managerSync,
   'POST /api/manager/upsell/recalc': managerUpsellRecalc,
   'POST /api/manager/upsell/test': managerUpsellTest,
