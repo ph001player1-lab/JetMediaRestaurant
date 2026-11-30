@@ -12,7 +12,6 @@ services:
       # счётчики сетевой карты VPS (трафик за месяц, как у OVH) — только чтение
       - /proc:/host/proc:ro
     environment:
-      - MENU_TRANSLATION_API_KEY=${MENU_TRANSLATION_API_KEY:-}
       - DATA_DIR=/data
       - INSTANCE=test
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}

@@ -2984,12 +2984,12 @@ function managerSession(token) {
   return x;
 }
 
-async function managerTranslate(b) {
+function managerTranslate(b) {
   const { r } = managerSession(b.token);
   const text = String(b.text || '').trim();
   if (!text || text.length > 120 || !MLANGS.includes(b.source)) throw fail(400, 'Invalid menu label');
   const targets = MLANGS.filter((l) => l !== b.source && (!r.langs?.length || r.langs.includes(l)));
-  return suggestLabels(text, b.source, targets, r.menu || [], MENU_TR);
+  return suggestLabels(text, b.source, targets, MENU_TR);
 }
 
 function managerGet(b, q) {
