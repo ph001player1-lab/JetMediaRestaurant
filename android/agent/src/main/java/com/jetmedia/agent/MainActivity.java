@@ -177,7 +177,10 @@ public class MainActivity extends Activity {
         load();
         schedulePoll();
         // агент перезапустился, стоя на точке, к которой привязался из-за обрывов, — привязку снимаем: Android выбирает сам
-        if (isOwner()) io.execute(() -> { if (pinned()) unpin(false, "агент перезапустился — снимаю привязку к точке, Android выбирает сам"); });
+        if (isOwner()) io.execute(() -> {
+            release(null); // выключенные «липкой» сетью — снова в выборе; держать начнём после первого ответа сервера
+            if (pinned()) unpin(false, "агент перезапустился — снимаю привязку к точке, Android выбирает сам");
+        });
         // Сеть появилась, а на экране заглушка «Нет связи» — сразу загружаем страницу, не ждём повтора
         ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).registerDefaultNetworkCallback(
                 new ConnectivityManager.NetworkCallback() {
@@ -504,7 +507,8 @@ public class MainActivity extends Activity {
                     .put("backup", backupId != -1 && curId() == backupId
                             ? new JSONObject().put("ssid", curSsid()).put("since", backupSince) : JSONObject.NULL)
                     .put("url", prefs.getString("url", "")).put("voices", voiceList())
-                    .put("pin", pinned() ? pinTelemetry() : JSONObject.NULL)
+                    .put("apPin", pinned() ? pinTelemetry() : JSONObject.NULL)
+                    .put("hold", holdTelemetry())
                     // какой PIN сервисного меню у планшета (первые 8 знаков отпечатка) — портал показывает, кто уже получил новый
                     .put("pin", prefs.getString("pinHash", "").length() >= 8 ? prefs.getString("pinHash", "").substring(0, 8) : "");
             String events = prefs.getString("events", "[]");
@@ -703,6 +707,72 @@ public class MainActivity extends Activity {
         WifiManager wm = wifi();
         List<WifiConfiguration> saved = wm.getConfiguredNetworks();
         if (saved != null) for (WifiConfiguration w : saved) wm.enableNetwork(w.networkId, false);
+        prefs.edit().remove("holdOff").remove("holdSsid").remove("holdId").remove("holdSince").apply();
+        lastHoldAt = 0;
+    }
+
+    // ---------- «Липкая» сеть. Пока сервер отвечает, держимся текущей сети: остальные сохранённые сети выключаем для
+    // Android — сам он с одной сети ресторана на другую не перескакивает (раньше — до 24 раз в день, каждый раз несколько
+    // секунд без связи; чаще всего в часы пик, когда сеть загружена гостями). Уходим только сами: пропала связь с сервером
+    // (тогда сети снова включаем — выбирают Android и шаги восстановления), устойчиво слабый сигнал, частые обрывы,
+    // основная сеть из админки или сеть 5 ГГц рядом, когда стоим на 2,4 ГГц (steer). Перезапуск агента — всё включаем
+    private static final long HOLD_EVERY_MS = 5 * 60_000, WEAK_MS = 2 * 60_000;
+    private long lastHoldAt, weakSince;
+    private boolean holdRefusedNoted;
+
+    private void hold(long now) {
+        if (!isOwner() || trialId != -1 || mainTrialBack != -1) return;
+        WifiManager wm = wifi();
+        int cur = curId();
+        if (cur == -1) return;
+        boolean moved = cur != prefs.getInt("holdId", -1);
+        if (!moved && now - lastHoldAt < HOLD_EVERY_MS) return; // раз в 5 минут — вдруг сети из админки снова включили
+        lastHoldAt = now;
+        List<WifiConfiguration> saved = wm.getConfiguredNetworks();
+        if (saved == null) return;
+        java.util.Set<String> off = new java.util.LinkedHashSet<>();
+        int refused = 0;
+        for (WifiConfiguration w : saved) {
+            if (w.networkId == cur) continue;
+            if (wm.disableNetwork(w.networkId)) off.add(String.valueOf(w.networkId)); else refused++;
+        }
+        String ssid = curSsid();
+        prefs.edit().putString("holdOff", String.join(",", off)).putInt("holdId", cur).putString("holdSsid", ssid)
+                .putLong("holdSince", moved ? now : prefs.getLong("holdSince", now)).apply();
+        if (!off.isEmpty() && !ssid.equals(prefs.getString("holdLogged", ""))) {
+            prefs.edit().putString("holdLogged", ssid).apply();
+            netLog(ssid, ssid, "держусь сети «" + ssid + "»: сам Android на другие сети (" + off.size()
+                    + ") не переходит; ухожу, только если пропадёт связь или сигнал станет слабым");
+        }
+        if (refused > 0 && !holdRefusedNoted) {
+            holdRefusedNoted = true;
+            netLog(ssid, ssid, "держаться сети «" + ssid + "»: Android не дал выключить другие сети (" + refused + ") — он может переключаться сам");
+        }
+    }
+
+    // Снова пустить Android ко всем сохранённым сетям (обрыв связи, перезапуск агента). why — в журнал, null — молча
+    private void release(String why) {
+        String off = prefs.getString("holdOff", ""), ssid = prefs.getString("holdSsid", "");
+        if (off.isEmpty() && ssid.isEmpty()) return;
+        WifiManager wm = wifi();
+        for (String id : off.split(",")) {
+            if (id.isEmpty()) continue;
+            try { wm.enableNetwork(Integer.parseInt(id), false); } catch (Exception ignored) { }
+        }
+        prefs.edit().remove("holdOff").remove("holdSsid").remove("holdId").remove("holdSince").apply();
+        lastHoldAt = 0;
+        if (why != null && !off.isEmpty()) netLog(curSsid(), curSsid(), why);
+    }
+
+    private Object holdTelemetry() {
+        try {
+            String ssid = prefs.getString("holdSsid", "");
+            if (ssid.isEmpty()) return JSONObject.NULL;
+            String off = prefs.getString("holdOff", "");
+            return new JSONObject().put("ssid", ssid).put("since", prefs.getLong("holdSince", 0)).put("off", off.isEmpty() ? 0 : off.split(",").length);
+        } catch (Exception e) {
+            return JSONObject.NULL;
+        }
     }
 
     private void network(boolean ok, boolean reached, String err) {
@@ -752,8 +822,8 @@ public class MainActivity extends Activity {
                         if (wasBackup) { backupId = -1; dropBackups(); }
                         netLog(curSsid(), curSsid(), "«" + switchTarget + "»: сервер отвечает — остаюсь" + (wasBackup ? ", запасные убрал" : ""));
                     } else {
-                        switchBan.put(switchTarget, now + 20 * 60_000);
-                        netLog(curSsid(), curSsid(), "к «" + switchTarget + "» не подключился — Android вернул на «" + curSsid() + "», 20 мин её не пробую");
+                        switchBan.put(switchTarget, now + switchBanMs);
+                        netLog(curSsid(), curSsid(), "к «" + switchTarget + "» не подключился — Android вернул на «" + curSsid() + "», " + banText(switchBanMs) + " её не пробую");
                     }
                 } else if (backupId == -1 && isOurs(cur)) {
                     backupId = cur; // агент перезапустился, стоя на запасной сети
@@ -771,6 +841,7 @@ public class MainActivity extends Activity {
                 }
                 checkPin(now);
                 steer(now);
+                hold(now);
                 return;
             }
 
@@ -829,8 +900,8 @@ public class MainActivity extends Activity {
             }
             if (mainTrialBack != -1) {
                 if (now < mainTrialUntil) return;
-                netLog(curSsid(), "", "«" + switchTarget + "» не дала связи за минуту — вернулся обратно, 20 мин её не пробую");
-                switchBan.put(switchTarget, now + 20 * 60_000);
+                netLog(curSsid(), "", "«" + switchTarget + "» не дала связи за минуту — вернулся обратно, " + banText(switchBanMs) + " её не пробую");
+                switchBan.put(switchTarget, now + switchBanMs);
                 wm.enableNetwork(mainTrialBack, true);
                 if (isOurs(mainTrialBack)) { backupId = mainTrialBack; backupSince = now; }
                 mainTrialBack = -1;
@@ -841,6 +912,8 @@ public class MainActivity extends Activity {
             long down = now - lastServerOk;
             if (step > 0 && now - lastStepAt < STEP_GAP_MS) return; // новый обрыв — первый шаг сразу, без паузы
             String did;
+            // нет связи: Android снова может подключиться к любой сохранённой сети (после восстановления — снова держимся)
+            if (step == 0 && outageFails >= 2 && now - outageStart >= STEP1_MS) release(null);
             // стоим на точке, к которой привязались из-за частых обрывов, — и тут нет связи: сначала снимаем привязку
             if (step == 0 && outageFails >= 2 && now - outageStart >= STEP1_MS) did = pinned()
                     ? unpin(true, "нет связи на точке …" + tail(prefs.getString("pinBssid", "")) + " — снимаю привязку, 2 ч её не пробую") : reconnect(down);
@@ -937,9 +1010,12 @@ public class MainActivity extends Activity {
     }
 
     // ---------- Частые обрывы на одной точке доступа: другая точка или диапазон той же сети (2,4 / 5 ГГц).
-    // 3 обрыва за 15 минут на точке — привязываемся к другой точке этой же сети (сначала — другой диапазон) на 30 минут.
-    // Там спокойно (не больше одного обрыва) — остаёмся ещё на 2 часа, потом Android снова выбирает сам. Там тоже обрывы
-    // или нет связи — привязку снимаем сразу, эту точку 2 часа не пробуем. Перезапуск агента — привязку снимаем
+    // 3 обрыва за 15 минут на точке — 2 часа её не используем: привязываемся к другой точке этой же сети на 30 минут
+    // (сначала — другой роутер или узел, его другой диапазон — в последнюю очередь: у него обычно та же беда). Там спокойно
+    // (не больше одного обрыва) — остаёмся ещё на 2 часа, потом Android снова выбирает сам. Там тоже обрывы или нет связи —
+    // привязку снимаем сразу, ту точку 2 часа не пробуем. Android не дал привязаться или другой точки нет — переходим на
+    // другую сеть из админки с проверкой (не дала связи за минуту — назад, и её 2 часа не пробуем). Нет и её — остаёмся:
+    // плохая связь лучше никакой. Перезапуск агента — привязку снимаем
     private static final long AP_WINDOW_MS = 15 * 60_000, PIN_MS = 30 * 60_000, PIN_LONG_MS = 2 * 3_600_000L, AP_BAN_MS = 2 * 3_600_000L;
     private final Map<String, java.util.ArrayList<Long>> apOutages = new HashMap<>();
     private final Map<String, Long> apBan = new HashMap<>();
@@ -1010,8 +1086,8 @@ public class MainActivity extends Activity {
             int n = apCount(bssid, now - AP_WINDOW_MS);
             if (n < 3 || now - prefs.getLong("pinTriedAt", 0) < AP_WINDOW_MS) return;
             prefs.edit().putLong("pinTriedAt", now).apply();
+            apBan.put(bssid, now + AP_BAN_MS); // эту точку 2 часа не используем (steer её не считает)
             int freq = i.getFrequency();
-            boolean five = freq >= 4000;
             ScanResult best = null;
             long nowUs = SystemClock.elapsedRealtime() * 1000;
             List<ScanResult> scan = wm.getScanResults();
@@ -1020,17 +1096,18 @@ public class MainActivity extends Activity {
                 if (!ssid.equals(s.SSID) || b.equals(bssid) || s.level < -72 || nowUs - s.timestamp > 10 * 60_000_000L) continue;
                 Long ban = apBan.get(b);
                 if (ban != null && ban > now) continue;
-                boolean other = (s.frequency >= 4000) != five, bestOther = best != null && (best.frequency >= 4000) != five;
+                // другой роутер/узел лучше другого диапазона того же роутера (у того обычно та же беда)
+                boolean other = !sameNode(b, bssid), bestOther = best != null && !sameNode(String.valueOf(best.BSSID).toLowerCase(Locale.ROOT), bssid);
                 if (best == null || (other && !bestOther) || (other == bestOther && s.level > best.level)) best = s;
             }
             wm.startScan(); // на следующий раз — свежий список сетей
-            String here = "частые обрывы на точке …" + tail(bssid) + " (" + band(freq) + "): " + n + " за 15 мин";
-            if (best == null) { netLog(ssid, ssid, here + "; другой точки или диапазона этой сети рядом нет (сигнал от -72 dBm)"); return; }
+            String here = "частые обрывы на точке …" + tail(bssid) + " (" + band(freq) + "): " + n + " за 15 мин, 2 ч её не использую";
+            if (best == null) { leaveNet(ssid, here + "; другой точки этой сети рядом нет (сигнал от -72 dBm)", now); return; }
             WifiConfiguration conf = configOf(i.getNetworkId());
             if (conf == null) return;
             String to = String.valueOf(best.BSSID).toLowerCase(Locale.ROOT);
             conf.BSSID = to;
-            if (wm.updateNetwork(conf) == -1) { netLog(ssid, ssid, here + "; привязаться к точке …" + tail(to) + " Android не дал"); return; }
+            if (wm.updateNetwork(conf) == -1) { leaveNet(ssid, here + "; привязаться к точке …" + tail(to) + " Android не дал", now); return; }
             prefs.edit().putString("pinBssid", to).putString("pinBand", band(best.frequency)).putString("pinFrom", bssid).putString("pinFromBand", band(freq))
                     .putInt("pinId", i.getNetworkId()).putLong("pinSince", now).putLong("pinUntil", now + PIN_MS).putBoolean("pinLong", false).apply();
             wm.enableNetwork(i.getNetworkId(), true);
@@ -1038,6 +1115,37 @@ public class MainActivity extends Activity {
             SystemClock.sleep(500);
             wm.reconnect();
             netLog(ssid, ssid, here + " → точка …" + tail(to) + " (" + band(best.frequency) + ", сигнал " + best.level + " dBm) на 30 мин");
+        } catch (Exception ignored) { }
+    }
+
+    // Один и тот же роутер (узел): адреса точек его диапазонов обычно отличаются только последним байтом
+    private static boolean sameNode(String a, String b) {
+        return a != null && b != null && a.length() >= 14 && b.length() >= 14 && a.substring(0, 14).equalsIgnoreCase(b.substring(0, 14));
+    }
+
+    // Плохая точка, а другой точки этой сети нет (или Android не дал привязаться): другая сеть из админки рядом —
+    // переходим с проверкой (минута; не дала связи — назад и 2 часа её не пробуем). Нет и её — остаёмся на этой
+    private void leaveNet(String ssid, String here, long now) {
+        try {
+            WifiManager wm = wifi();
+            Map<String, ScanResult> top = new HashMap<>(); // самая сильная точка каждой сети из админки
+            for (ScanResult r : wm.getScanResults()) {
+                if (r.SSID == null || r.SSID.equals(ssid) || adminNet(r.SSID) == null) continue;
+                ScanResult t = top.get(r.SSID);
+                if (t == null || r.level > t.level) top.put(r.SSID, r);
+            }
+            String best = null;
+            int bestLv = -200;
+            for (ScanResult r : top.values()) {
+                if (r.level < -70) continue;
+                Long apb = apBan.get(String.valueOf(r.BSSID).toLowerCase(Locale.ROOT)), ban = switchBan.get(r.SSID);
+                if ((apb != null && apb > now) || (ban != null && ban > now) || authBad.containsKey(r.SSID)) continue;
+                if (outages(r.SSID, now - 30 * 60_000) > 0) continue;
+                if (r.level > bestLv) { best = r.SSID; bestLv = r.level; }
+            }
+            WifiConfiguration c = best == null || trialId != -1 || mainTrialBack != -1 ? null : findConf(best);
+            if (c == null) { netLog(ssid, ssid, here + "; другой сети из админки рядом тоже нет — остаюсь на этой"); return; }
+            switchTo(best, c.networkId, now, here + " → пробую сеть «" + best + "» (сигнал " + bestLv + " dBm)", AP_BAN_MS);
         } catch (Exception ignored) { }
     }
 
@@ -1272,8 +1380,15 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Переход на другую сеть с проверкой: минута, чтобы сервер ответил, иначе назад и 20 минут её не пробуем
-    private void switchTo(String ssid, int id, long now, String why) {
+    // Переход на другую сеть с проверкой: минута, чтобы сервер ответил, иначе назад и banMs (обычно 20 минут) её не пробуем
+    private long switchBanMs = 20 * 60_000;
+
+    private static String banText(long ms) { return ms >= 3_600_000L ? ms / 3_600_000L + " ч" : ms / 60_000 + " мин"; }
+
+    private void switchTo(String ssid, int id, long now, String why) { switchTo(ssid, id, now, why, 20 * 60_000); }
+
+    private void switchTo(String ssid, int id, long now, String why, long banMs) {
+        switchBanMs = banMs;
         mainTrialBack = curId();
         mainTrialUntil = now + MAIN_TRIAL_MS;
         lastSwitchAt = now;
@@ -1282,7 +1397,10 @@ public class MainActivity extends Activity {
         wifi().enableNetwork(id, true);
     }
 
-    // Раз в минуту, пока связь есть: держимся основной; без основной — переходим, только если другая сеть явно лучше
+    // Раз в минуту, пока связь есть: держимся основной; без основной — переходим, только если другая сеть явно лучше:
+    // на текущей 2 обрыва за 30 минут или сигнал хуже -75 dBm дольше 2 минут (а там сильнее на 10 dB и не слабее -70),
+    // или стоим на 2,4 ГГц, а рядом сеть из админки на 5 ГГц с хорошим сигналом (от -67 dBm). Точки доступа под запретом
+    // (частые обрывы, checkPin) в расчёт не берём. Чаще раза в 20 минут сами не переходим
     private void steer(long now) {
         if (!isOwner() || !screenOn() || trialId != -1 || mainTrialBack != -1 || now - lastSteer < 60_000) return;
         lastSteer = now;
@@ -1292,13 +1410,26 @@ public class MainActivity extends Activity {
         if (backupId != -1 && curId == backupId) return; // на запасной открытой — возвратом занимается своя проверка
         WifiManager wm = wifi();
         if (now - lastScanAt > 120_000) { wm.startScan(); lastScanAt = now; }
-        Map<String, Integer> vis = new HashMap<>();
+        Map<String, Integer> vis = new HashMap<>(), vis5 = new HashMap<>(), strongest = new HashMap<>();
+        java.util.Set<String> strongBanned = new java.util.HashSet<>();
         for (ScanResult r : wm.getScanResults()) {
             if (r.SSID == null || adminNet(r.SSID) == null) continue;
+            Long apb = apBan.get(String.valueOf(r.BSSID).toLowerCase(Locale.ROOT));
+            boolean apBad = apb != null && apb > now;
+            // самая сильная точка сети под запретом — Android подключится именно к ней, такую сеть не выбираем
+            Integer top = strongest.get(r.SSID);
+            if (top == null || r.level > top) { strongest.put(r.SSID, r.level); if (apBad) strongBanned.add(r.SSID); else strongBanned.remove(r.SSID); }
+            if (apBad) continue; // точка с частыми обрывами — 2 часа её не считаем
             Integer was = vis.get(r.SSID);
             if (was == null || r.level > was) vis.put(r.SSID, r.level);
+            if (r.frequency >= 4000) { Integer w5 = vis5.get(r.SSID); if (w5 == null || r.level > w5) vis5.put(r.SSID, r.level); }
         }
+        for (String sb : strongBanned) { vis.remove(sb); vis5.remove(sb); }
         String cur = curSsid(), primary = primarySsid();
+        WifiInfo info = wm.getConnectionInfo();
+        int rssi = info == null ? -100 : info.getRssi();
+        boolean on24 = info != null && info.getFrequency() > 0 && info.getFrequency() < 3000;
+        weakSince = rssi < -75 ? (weakSince == 0 ? now : weakSince) : 0;
         if (!primary.isEmpty()) {
             Integer lv = vis.get(primary);
             Long ban = switchBan.get(primary);
@@ -1308,24 +1439,29 @@ public class MainActivity extends Activity {
             return;
         }
         if (now - lastSwitchAt < 20 * 60_000) return;
-        WifiInfo info = wm.getConnectionInfo();
-        int rssi = info == null ? -100 : info.getRssi();
         int out30 = outages(cur, now - 30 * 60_000);
-        if (out30 < 2 && rssi >= -75) return; // текущая сеть в порядке
+        boolean weak = weakSince != 0 && now - weakSince >= WEAK_MS;
+        boolean bad = out30 >= 2 || weak;
+        // стоим на 2,4 ГГц, а у этой же сети точки на 5 ГГц нет — смотрим, нет ли рядом сети из админки на 5 ГГц
+        boolean want5 = !bad && on24 && !vis5.containsKey(cur);
+        if (!bad && !want5) return; // текущая сеть в порядке
         String best = null;
         int bestLv = -200, bestAvail = -1;
-        for (Map.Entry<String, Integer> e : vis.entrySet()) {
+        for (Map.Entry<String, Integer> e : (want5 ? vis5 : vis).entrySet()) {
             String ssid = e.getKey();
             int lv = e.getValue(), av = avail(ssid);
             Long ban = switchBan.get(ssid);
-            if (ssid.equals(cur) || lv < -70 || (ban != null && ban > now) || authBad.containsKey(ssid)) continue;
-            if (!(lv >= rssi + 10 || lv >= -65) || (av >= 0 && av < 95) || outages(ssid, now - 30 * 60_000) > 0) continue;
+            if (ssid.equals(cur) || (ban != null && ban > now) || authBad.containsKey(ssid)) continue;
+            if ((av >= 0 && av < 95) || outages(ssid, now - 30 * 60_000) > 0) continue;
+            if (want5 ? lv < -67 : (lv < -70 || (weak && lv < rssi + 10) || (!weak && lv < rssi + 10 && lv < -65))) continue;
             if (best == null || av > bestAvail || (av == bestAvail && lv > bestLv)) { best = ssid; bestLv = lv; bestAvail = av; }
         }
         if (best == null) return;
         WifiConfiguration c = findConf(best);
-        if (c != null) switchTo(best, c.networkId, now, "на «" + cur + "» " + (out30 >= 2 ? out30 + " обрыва за 30 мин" : "слабый сигнал " + rssi + " dBm")
-                + " — пробую «" + best + "» (сигнал " + bestLv + " dBm" + (bestAvail >= 0 ? ", на связи " + bestAvail + " %" : "") + ")");
+        String why = want5 ? "на «" + cur + "» 2,4 ГГц, рядом «" + best + "» на 5 ГГц"
+                : "на «" + cur + "» " + (out30 >= 2 ? out30 + " обрыва за 30 мин" : "слабый сигнал " + rssi + " dBm больше 2 мин");
+        if (c != null) switchTo(best, c.networkId, now, why + " — пробую «" + best + "» (сигнал " + bestLv + " dBm"
+                + (bestAvail >= 0 ? ", на связи " + bestAvail + " %" : "") + ")");
     }
 
     // ---------- Счёт сетей за сутки (по часам): удачные и неудачные опросы при включённом экране, обрывы, сигнал

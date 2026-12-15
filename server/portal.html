@@ -614,7 +614,9 @@ function deviceRow(d, i) {
         ${t.wifi ? `<br><small>Wi-Fi: ${esc(t.wifi)} · ${esc(t.rssi)} dBm${t.freq ? ` · ${t.freq < 3000 ? '2.4' : '5'} ГГц` : ''}</small>` : ''}
         ${t.authFail?.ssid ? `<br><small class="offline">🔑 сеть «${esc(t.authFail.ssid)}» не пускает — похоже, сменили пароль</small>` : ''}
         ${t.backup?.ssid ? `<br><small class="offline">📶 через открытую сеть «${esc(t.backup.ssid)}» с ${new Date(t.backup.since).toLocaleTimeString().slice(0, 5)}</small>` : ''}
-        ${t.pin?.bssid ? `<br><small class="hint" title="Агент 0.1.19+: на прежней точке было 3 обрыва за 15 минут — планшет привязался к другой точке или диапазону этой же сети">📌 точка …${esc(t.pin.bssid.slice(-5))} (${esc(t.pin.band)}) до ${new Date(t.pin.until).toLocaleTimeString().slice(0, 5)} — частые обрывы были на …${esc(String(t.pin.from || '').slice(-5))} (${esc(t.pin.fromBand)})</small>` : ''}
+        ${(() => { const p = t.apPin?.bssid ? t.apPin : t.pin?.bssid ? t.pin : null; // агент 0.1.20+ шлёт привязку как apPin (pin — отпечаток PIN)
+          return p ? `<br><small class="hint" title="На прежней точке было 3 обрыва за 15 минут — планшет привязался к другой точке этой же сети">📌 точка …${esc(p.bssid.slice(-5))} (${esc(p.band)}) до ${new Date(p.until).toLocaleTimeString().slice(0, 5)} — частые обрывы были на …${esc(String(p.from || '').slice(-5))} (${esc(p.fromBand)})</small>` : ''; })()}
+        ${t.hold?.ssid ? `<br><small class="hint" title="Агент 0.1.20+: пока связь есть, планшет держится этой сети — сам Android на другие сети не переключается. Уходит при обрыве, устойчиво слабом сигнале или на сеть 5 ГГц">🔒 держится «${esc(t.hold.ssid)}» с ${new Date(t.hold.since).toLocaleTimeString().slice(0, 5)}</small>` : ''}
         ${outagesBox(d)}
         ${crashesBox(d)}
         ${scanBox(d)}
