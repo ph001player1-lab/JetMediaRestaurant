@@ -1833,11 +1833,16 @@ function guestImpression(b) {
 const guestEventBudget = new Map();
 function guestEvent(b) {
   const t = tableOf(b.d);
-  if (!t || !['av_talk', 'av_rec', 'av_dish', 'av_add', 'up_show', 'up_add', 'up_no', 'up_ign', 'up_open', 'up_grp'].includes(b.k)) throw fail(400, 'bad event');
+  if (!t || !['av_talk', 'av_rec', 'av_dish', 'av_add', 'up_show', 'up_add', 'up_no', 'up_ign', 'up_open', 'up_grp', 'call_arm'].includes(b.k)) throw fail(400, 'bad event');
   const hour = Math.floor(Date.now() / 3600e3), bud = guestEventBudget.get(b.d);
   const n = bud?.hour === hour ? bud.n : 0;
   if (n >= 200) return {};
   guestEventBudget.set(b.d, { hour, n: n + 1 });
+  // первое касание кнопки вызова на заставке или у персонажа: вызов ждёт второго касания (не было — значит, задели случайно)
+  if (b.k === 'call_arm') {
+    logEvent(t.r.id, 'call_arm', { table: t.table, dev: b.d, at: ['attract', 'avatar'].includes(b.dish) ? b.dish : undefined, lang: b.lang });
+    return {};
+  }
   logEvent(t.r.id, b.k, {
     table: t.table, dev: b.d, dish: String(b.dish || '').slice(0, 40) || undefined, lang: b.lang,
     // подсказки к заказу: правило, где показали (popup / cart / sheet), цена добавленного
@@ -1943,6 +1948,19 @@ function byRid(list, rid, restaurantId) {
   return null;
 }
 
+// Как нажали кнопку вызова (планшет присылает с вызовом и отменой): откуда — заставка, меню, персонаж, блюдо, лист счёта,
+// телефон; касаний за 10 с (с этим), пауза перед касанием (мс), место на экране (% по ширине и высоте), до края экрана (px),
+// сколько держали палец (мс), пауза между первым и вторым касанием на заставке (мс). Для разбора «стол сам вызвал официанта»
+const HOW_SRC = new Set(['attract', 'avatar', 'menu', 'item', 'sheet', 'phone']);
+function cleanHow(h) {
+  if (!h || typeof h !== 'object') return undefined;
+  const n = (v, max) => (v === null || v === '' || v === undefined || !Number.isFinite(Number(v)) ? undefined : Math.min(max, Math.max(0, Math.round(Number(v)))));
+  const o = { src: HOW_SRC.has(h.src) ? h.src : undefined, t10: n(h.t10, 99), idle: n(h.idle, 864e5), press: n(h.press, 60000),
+    x: n(h.x, 100), y: n(h.y, 100), edge: n(h.edge, 5000), arm: n(h.arm, 60000) };
+  for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
+  return Object.keys(o).length ? o : undefined;
+}
+
 function guestCall(b) {
   const t = guestOf(b);
   if (!t) throw fail(400, 'device is not assigned');
@@ -1960,7 +1978,11 @@ function guestCall(b) {
     if (tableIsFree(t.r, t.table)) logEvent(t.r.id, 'open', { table: t.table });
     c = { id: uid(), restaurantId: t.r.id, table: t.table, type: b.type, status: 'new', at: Date.now(), guest: t.n, guestName: t.name, scope, ...(rid ? { rid } : {}), ...(about ? { about } : {}) };
     db.calls.push(c);
-    logEvent(t.r.id, 'call', { id: c.id, table: t.table, dev: t.dev || undefined, type: b.type, lang: b.lang, guest: t.n, phone: t.phone ? 1 : undefined, ...(about ? { item: about.id } : {}) });
+    logEvent(t.r.id, 'call', { id: c.id, table: t.table, dev: t.dev || undefined, type: b.type, lang: b.lang, guest: t.n, phone: t.phone ? 1 : undefined,
+      ...(about ? { item: about.id } : {}), how: cleanHow(b.how) });
+  } else if (Date.now() - (c.notifiedAt || 0) > 20_000) {
+    // вызов уже открыт (официант мог нажать «Иду»), а со стола нажали снова — официанты получат уведомление ещё раз
+    logEvent(t.r.id, 'call_again', { id: c.id, table: t.table, dev: t.dev || undefined, type: c.type, status: c.status, ms: Date.now() - c.at, how: cleanHow(b.how) });
   }
   touchTable(t.r, t.table);
   // Гость нажал ещё раз — напоминаем, но не чаще раза в 20 секунд
@@ -1999,7 +2021,7 @@ function guestCancel(b) {
   const c = open.find((x) => (b.id ? x.id === b.id : x.type === b.type) && x.status !== 'done');
   if (!c) return {};
   Object.assign(c, { status: 'done', doneAt: Date.now(), cancelled: Date.now() });
-  logEvent(t.r.id, 'call_cancel', { id: c.id, table: t.table, dev: t.dev || undefined, type: c.type, ms: Date.now() - c.at });
+  logEvent(t.r.id, 'call_cancel', { id: c.id, table: t.table, dev: t.dev || undefined, type: c.type, ms: Date.now() - c.at, how: cleanHow(b.how) });
   touchTable(t.r, t.table);
   if (open.length === 1 && !openAt(db.orders, t.r, t.table).length) {
     c.closed = Date.now();
