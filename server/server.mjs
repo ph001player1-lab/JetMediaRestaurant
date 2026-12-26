@@ -1477,8 +1477,8 @@ setInterval(() => {
     const place = r ? r.name : 'Без ресторана', ssid = list[0].ssid;
     const via = devs.map((d) => d.telemetry?.backup?.ssid).find(Boolean);
     if (kind === 'auth') {
-      tgAlert(`🔑 ${place}: ${names} — сеть «${ssid}» видна, но не пускает. Похоже, сменили пароль Wi-Fi.\n`
-        + `Впишите новый в админке: Рестораны → ${place} → Wi-Fi ресторана — планшеты получат его сами`
+      tgAlert(`🔑 ${place}: ${names} — сеть «${ssid}» видна, но не пускает. ${devs.some((d) => d.telemetry?.authFail?.sure === false) ? 'Проверьте роутер и пароль Wi-Fi.' : 'Похоже, сменили пароль Wi-Fi.'}\n`
+        + `Если пароль новый, впишите его в админке: Рестораны → ${place} → Wi-Fi ресторана — планшеты получат его сами`
         + (via ? ` (сейчас на связи через открытую сеть «${via}»).` : ' (как только выйдут на связь через открытую сеть рядом).'));
     } else if (kind === 'backup') {
       tgAlert(`📶 ${place}: ${names} — на связи через чужую открытую сеть «${ssid}»: сеть ресторана не даёт связи`);
@@ -2008,7 +2008,7 @@ function placeDevice(d, rid, role, table) {
 // tunes — мелодия вызова, счёта и заказа (звучат в vendor/setup.js), every — как часто повторять звук (с), alarm — через сколько минут ожидания мигать сильнее (0 — никогда),
 // rot — на сколько градусов повернуть схему зала (табло может висеть на любой стене)
 const BOARD_DEF = { view: 'both', kinds: { call: true, bill: true, order: true }, sound: 'loud', tunes: { call: 'signal', bill: 'signal', order: 'signal' }, every: 60, alarm: 5, dir: 'v', flip: false, rot: 0, lang: '' };
-const BOARD_TUNES = ['signal', 'door', 'bell', 'beep', 'chime', 'marimba', 'phone', 'siren', 'fanfare', 'uhoh', 'coin', 'win', 'bird'];
+const BOARD_TUNES = ['signal', 'door', 'bell', 'beep', 'chime', 'marimba', 'phone', 'siren', 'fanfare'];
 function cleanBoard(b, old = {}) {
   const x = { ...BOARD_DEF, ...old }, one = (v, list, def) => (list.includes(v) ? v : def);
   return {

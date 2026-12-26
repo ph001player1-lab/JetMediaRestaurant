@@ -6,7 +6,7 @@
 // низкие ноты почти не играет. Счёт — та же мелодия выше тоном, заказ — выше и один раз: на слух понятно, что случилось.
 // «Сигнал» — прежний звук табло, у него для каждого случая своя мелодия.
 (function () {
-  function rep(list, step, n) { var out = [], i, k; for (i = 0; i < n; i++) for (k = 0; k < list.length; k++) out.push([list[k][0], list[k][1] + i * step, list[k][2], list[k][3], list[k][4]]); return out; }
+  function rep(list, step, n) { var out = [], i, k; for (i = 0; i < n; i++) for (k = 0; k < list.length; k++) out.push([list[k][0], list[k][1] + i * step, list[k][2], list[k][3]]); return out; }
   // тембр: [вид волны, во сколько раз выше, громкость]
   var BRIGHT = [['triangle', 1, 0.9], ['square', 1, 0.22], ['sine', 2, 0.35]], BELL = [['sine', 1, 0.9], ['sine', 2, 0.5], ['sine', 3, 0.3], ['sine', 4.2, 0.18]],
     WOOD = [['sine', 1, 1], ['triangle', 2, 0.35], ['sine', 4, 0.3]], BUZZ = [['square', 1, 0.42], ['triangle', 1, 0.6]], HORN = [['sawtooth', 1, 0.42], ['square', 1, 0.2], ['triangle', 2, 0.35]];
@@ -23,16 +23,11 @@
     siren: { wave: BRIGHT, step: 1.2, hold: 1, notes: [[880, 0, 0.55, 1760], [1760, 0.55, 0.55, 880]] },
     fanfare: { wave: HORN, step: 1.7, hold: 1, notes: [[784, 0, 0.13], [784, 0.17, 0.13], [784, 0.34, 0.13], [1047, 0.51, 0.35], [784, 0.92, 0.13], [1047, 1.09, 0.45]] }
   };
-  // «А-оу», как у старой ICQ: голос — «пила» через два фильтра-форманты [частота голоса, когда, сколько, скольжение, форманты]
-  S.uhoh = { voice: 1, step: 1.05, notes: [[466, 0, 0.15, 440, [820, 1450, 2600]], [370, 0.24, 0.34, 311, [620, 1050, 2500]]] };
-  S.coin = { wave: BRIGHT, step: 0.9, times: 3, notes: [[1976, 0, 0.09], [2637, 0.09, 0.55]] };
-  S.win = { wave: WOOD, step: 1.6, notes: [[1047, 0, 0.16], [1319, 0.11, 0.16], [1568, 0.22, 0.16], [2093, 0.33, 0.3], [1568, 0.52, 0.16], [2093, 0.63, 0.75], [2637, 0.63, 0.75]] };
-  S.bird = { wave: [['sine', 1, 1], ['sine', 2, 0.12]], step: 1.15, times: 2, hold: 1, notes: [[2400, 0, 0.09, 3500], [2400, 0.14, 0.09, 3500], [2400, 0.28, 0.09, 3500], [3300, 0.44, 0.2, 2300]] };
   // общая громкость: ровные громкие звуки чуть убавлены, чтобы мелодии были близки по громкости и не хрипели
-  var LOUD = { beep: 0.8, siren: 0.8, phone: 0.85, bird: 0.75, uhoh: 1.15 };
+  var LOUD = { beep: 0.8, siren: 0.8, phone: 0.85 };
   var last = null; // что играет сейчас: новая мелодия обрывает прежнюю
   window.JetTune = {
-    list: ['signal', 'door', 'bell', 'beep', 'chime', 'marimba', 'phone', 'siren', 'fanfare', 'uhoh', 'coin', 'win', 'bird'],
+    list: ['signal', 'door', 'bell', 'beep', 'chime', 'marimba', 'phone', 'siren', 'fanfare'],
     play: function (ac, id, kind, soft) {
       if (!S[id]) id = 'signal';
       var m = S[id], notes = m[kind] || rep(m.notes, m.step, kind === 'order' ? 1 : m.times || 2), up = m[kind] ? 1 : kind === 'bill' ? 1.26 : kind === 'order' ? 1.5 : 1;
@@ -42,18 +37,6 @@
       out.threshold.value = -18; out.ratio.value = 12; if (id !== 'signal') out.attack.value = 0.001;
       all.connect(out); out.connect(end); end.connect(ac.destination);
       notes.forEach(function (n) {
-        if (m.voice) {
-          var v = ac.createOscillator(), vg = ac.createGain(), v0 = at + n[1], v1 = v0 + n[2];
-          v.type = 'sawtooth'; v.frequency.setValueAtTime(n[0] * up, v0); v.frequency.linearRampToValueAtTime(n[3] * up, v1);
-          vg.gain.setValueAtTime(0.0001, v0); vg.gain.exponentialRampToValueAtTime(1, v0 + 0.025); vg.gain.setValueAtTime(1, v1 - 0.07); vg.gain.exponentialRampToValueAtTime(0.001, v1);
-          n[4].forEach(function (f, i) {
-            var q = ac.createBiquadFilter(), qg = ac.createGain();
-            q.type = 'bandpass'; q.frequency.value = f; q.Q.value = 5; qg.gain.value = [2.6, 2.2, 1.6][i];
-            v.connect(q); q.connect(qg); qg.connect(vg);
-          });
-          vg.connect(all); v.start(v0); v.stop(v1 + 0.02);
-          return;
-        }
         // несколько волн вместе: так маленький динамик звучит громче
         m.wave.forEach(function (x) {
           var o = ac.createOscillator(), g = ac.createGain(), s = at + n[1], f = n[0] * x[1] * up, e = s + n[2];
@@ -95,21 +78,21 @@ window.JetPlan = {
       asTable: 'Стол', asBoard: 'Табло', now: 'Сейчас', tableHint: 'Выберите стол, на котором стоит планшет', taken: '• — у стола уже есть планшет', noTables: 'Столов нет. Добавьте их в ЛК → «Устройства»',
       boardHint: 'Экран для зала: крупно, цветом и звуком показывает, какой стол зовёт. Поставьте его на видное место, на зарядку', setTable: 'Сделать: {t}', setBoard: 'Сделать табло', save: 'Сохранить', saving: 'Сохраняем…',
       view: 'Вид', digits: 'Цифры', map: 'Схема', both: 'Цифра и схема', noMap: 'Столы стоят по порядку. Чтобы было как в зале, расставьте их: ЛК → «Схема зала»',
-      show: 'Показывать', call: 'Вызовы', bill: 'Счёт', order: 'Заказы', sound: 'Звук', loud: 'Громко', soft: 'Тише', off: 'Без звука', tune: 'Мелодии: выберите, для чего, и нажмите — сразу прозвучит', oneCall: 'Вызов', oneBill: 'Счёт', oneOrder: 'Заказ', tunes: { signal: 'Сигнал', door: 'Дверной звонок', bell: 'Колокольчик', beep: 'Будильник', chime: 'Аэропорт', marimba: 'Маримба', phone: 'Телефон', siren: 'Сирена', fanfare: 'Фанфары', uhoh: 'А-оу (ICQ)', coin: 'Монетка', win: 'Победа', bird: 'Птичка' }, every: 'Повторять звук каждые', alarm: 'Мигать сильнее, если ждут', sec: 'с', min: 'мин', never: 'Никогда',
+      show: 'Показывать', call: 'Вызовы', bill: 'Счёт', order: 'Заказы', sound: 'Звук', loud: 'Громко', soft: 'Тише', off: 'Без звука', tune: 'Мелодии: выберите, для чего, и нажмите — сразу прозвучит', oneCall: 'Вызов', oneBill: 'Счёт', oneOrder: 'Заказ', tunes: { signal: 'Сигнал', door: 'Дверной звонок', bell: 'Колокольчик', beep: 'Будильник', chime: 'Аэропорт', marimba: 'Маримба', phone: 'Телефон', siren: 'Сирена', fanfare: 'Фанфары' }, every: 'Повторять звук каждые', alarm: 'Мигать сильнее, если ждут', sec: 'с', min: 'мин', never: 'Никогда',
       dir: 'Экран стоит', h: 'Горизонтально', v: 'Вертикально', flip: '180°', rot: 'Повернуть схему', lang: 'Язык', one: 'Выберите, что показывать' },
     en: { title: 'Tablet setup', pin: 'Manager PIN', pinHint: 'The same PIN as in the staff app', bad: 'Wrong PIN or not a manager', wait: 'Too many attempts. Wait 10 minutes',
       net: 'No connection to the server. Try again', err: 'Something went wrong. Try again', norest: 'The tablet is not linked to a restaurant. Link it in the portal',
       asTable: 'Table', asBoard: 'Call board', now: 'Now', tableHint: 'Choose the table this tablet stands on', taken: '• — the table already has a tablet', noTables: 'No tables yet. Add them in the cabinet → “Devices”',
       boardHint: 'A screen for the hall: shows which table is calling, big, in colour and with sound. Put it where everyone sees it and keep it charging', setTable: 'Set: {t}', setBoard: 'Make it a call board', save: 'Save', saving: 'Saving…',
       view: 'View', digits: 'Numbers', map: 'Floor plan', both: 'Number and plan', noMap: 'Tables are shown in order. To match the room, place them: cabinet → “Floor plan”',
-      show: 'Show', call: 'Calls', bill: 'Bills', order: 'Orders', sound: 'Sound', loud: 'Loud', soft: 'Quieter', off: 'No sound', tune: 'Melodies: choose what for, then tap to listen', oneCall: 'Call', oneBill: 'Bill', oneOrder: 'Order', tunes: { signal: 'Signal', door: 'Doorbell', bell: 'Bell', beep: 'Alarm clock', chime: 'Airport', marimba: 'Marimba', phone: 'Telephone', siren: 'Siren', fanfare: 'Fanfare', uhoh: 'Uh-oh (ICQ)', coin: 'Coin', win: 'Victory', bird: 'Bird' }, every: 'Repeat the sound every', alarm: 'Flash faster after', sec: 's', min: 'min', never: 'Never',
+      show: 'Show', call: 'Calls', bill: 'Bills', order: 'Orders', sound: 'Sound', loud: 'Loud', soft: 'Quieter', off: 'No sound', tune: 'Melodies: choose what for, then tap to listen', oneCall: 'Call', oneBill: 'Bill', oneOrder: 'Order', tunes: { signal: 'Signal', door: 'Doorbell', bell: 'Bell', beep: 'Alarm clock', chime: 'Airport', marimba: 'Marimba', phone: 'Telephone', siren: 'Siren', fanfare: 'Fanfare' }, every: 'Repeat the sound every', alarm: 'Flash faster after', sec: 's', min: 'min', never: 'Never',
       dir: 'Screen stands', h: 'Horizontally', v: 'Vertically', flip: '180°', rot: 'Turn the plan', lang: 'Language', one: 'Choose what to show' },
     th: { title: 'ตั้งค่าแท็บเล็ต', pin: 'PIN ผู้จัดการ', pinHint: 'PIN เดียวกับแอปพนักงาน', bad: 'PIN ไม่ถูกต้องหรือไม่ใช่ผู้จัดการ', wait: 'ลองหลายครั้งเกินไป กรุณารอ 10 นาที',
       net: 'ไม่มีการเชื่อมต่อ กรุณาลองอีกครั้ง', err: 'ไม่สำเร็จ กรุณาลองอีกครั้ง', norest: 'แท็บเล็ตยังไม่ได้ผูกกับร้าน',
       asTable: 'โต๊ะ', asBoard: 'จอเรียกพนักงาน', now: 'ตอนนี้', tableHint: 'เลือกโต๊ะที่วางแท็บเล็ตนี้', taken: '• — โต๊ะนี้มีแท็บเล็ตแล้ว', noTables: 'ยังไม่มีโต๊ะ',
       boardHint: 'จอสำหรับห้องอาหาร แสดงโต๊ะที่เรียกด้วยตัวเลขใหญ่ สี และเสียง วางในที่เห็นชัดและเสียบชาร์จไว้', setTable: 'ตั้งเป็น: {t}', setBoard: 'ตั้งเป็นจอเรียก', save: 'บันทึก', saving: 'กำลังบันทึก…',
       view: 'มุมมอง', digits: 'ตัวเลข', map: 'ผังร้าน', both: 'ตัวเลขและผัง', noMap: 'โต๊ะแสดงตามลำดับ หากต้องการให้ตรงกับร้าน ให้จัดตำแหน่งใน “ผังร้าน”',
-      show: 'แสดง', call: 'เรียกพนักงาน', bill: 'เช็คบิล', order: 'ออร์เดอร์', sound: 'เสียง', loud: 'ดัง', soft: 'เบาลง', off: 'ไม่มีเสียง', tune: 'เสียง: เลือกประเภท แล้วแตะเพื่อฟัง', oneCall: 'เรียก', oneBill: 'บิล', oneOrder: 'ออร์เดอร์', tunes: { signal: 'สัญญาณ', door: 'กริ่งประตู', bell: 'กระดิ่ง', beep: 'นาฬิกาปลุก', chime: 'สนามบิน', marimba: 'มาริมบา', phone: 'โทรศัพท์', siren: 'ไซเรน', fanfare: 'แตร', uhoh: 'อ๊ะโอ (ICQ)', coin: 'เหรียญ', win: 'ชัยชนะ', bird: 'นก' }, every: 'เล่นเสียงซ้ำทุก', alarm: 'กะพริบเร็วขึ้นเมื่อรอเกิน', sec: 'วิ', min: 'นาที', never: 'ไม่ต้อง',
+      show: 'แสดง', call: 'เรียกพนักงาน', bill: 'เช็คบิล', order: 'ออร์เดอร์', sound: 'เสียง', loud: 'ดัง', soft: 'เบาลง', off: 'ไม่มีเสียง', tune: 'เสียง: เลือกประเภท แล้วแตะเพื่อฟัง', oneCall: 'เรียก', oneBill: 'บิล', oneOrder: 'ออร์เดอร์', tunes: { signal: 'สัญญาณ', door: 'กริ่งประตู', bell: 'กระดิ่ง', beep: 'นาฬิกาปลุก', chime: 'สนามบิน', marimba: 'มาริมบา', phone: 'โทรศัพท์', siren: 'ไซเรน', fanfare: 'แตร' }, every: 'เล่นเสียงซ้ำทุก', alarm: 'กะพริบเร็วขึ้นเมื่อรอเกิน', sec: 'วิ', min: 'นาที', never: 'ไม่ต้อง',
       dir: 'วางจอ', h: 'แนวนอน', v: 'แนวตั้ง', flip: '180°', rot: 'หมุนผัง', lang: 'ภาษา', one: 'เลือกสิ่งที่จะแสดง' }
   };
   var CSS = '#jsetup{position:fixed;top:0;left:0;right:0;bottom:0;z-index:90;background:rgba(0,0,0,.72);overflow-y:auto;font-family:system-ui,-apple-system,Roboto,"Noto Sans Thai",sans-serif;-webkit-tap-highlight-color:transparent}' +

@@ -172,6 +172,7 @@
 </style>
 </head>
 <body>
+<div id="newVer" hidden style="position:sticky;top:0;z-index:50;background:#ffb300;color:#222;padding:10px 14px;font-weight:600">🔄 Портал обновился. Сохраните, что вводите, и обновите страницу — иначе новых пунктов здесь не будет. <button onclick="location.reload()">Обновить</button></div>
 <nav><button data-tab="devices" class="on">Устройства</button><button data-tab="rest">Рестораны и меню</button><button data-tab="adsTab">Реклама</button><button data-tab="charTab">ИИ-персонажи</button><button data-tab="statsTab">Статистика</button><button data-tab="adminsTab">Администраторы</button><button data-tab="auditTab">Журнал</button><button data-tab="crmTab">Клиенты</button><button data-tab="expTab">Расходы</button><button data-tab="tgTab">Telegram</button><button data-tab="srvTab">Сервер</button><button data-tab="joinTab">Заявки на подключение <span id="joinBadge" class="badge" hidden></span></button>
   <span style="margin-left:auto"><small id="meInfo" class="hint"></small> <button onclick="changePass()">Сменить пароль</button><button onclick="logout()">Выйти</button></span></nav>
 
@@ -487,11 +488,17 @@ document.querySelectorAll('nav button[data-tab]').forEach((b) => (b.onclick = ()
 // ---------- Устройства
 
 function placeOptions(d) {
-  return '<option value="">— не привязано —</option>' + rests.map((r) => `<optgroup label="${esc(r.name)}">${
-    `<option value="${esc(r.id)}|entrance" ${d.restaurantId === r.id && d.role === 'entrance' ? 'selected' : ''}>${esc(r.name)} · вход</option>
-      <option value="${esc(r.id)}|board" ${d.restaurantId === r.id && d.role === 'board' ? 'selected' : ''}>${esc(r.name)} · табло (экран вызовов)</option>`
-    + (r.tables || []).map((t) => `<option value="${esc(r.id)}|${esc(t)}" ${d.restaurantId === r.id && d.table === t ? 'selected' : ''}>${esc(r.name)} · ${esc(/^\d+$/.test(t) ? 'стол ' + t : t)}</option>`).join('')
-  }</optgroup>`).join('');
+  let found = !d.restaurantId;
+  const opt = (r, v, on, text) => { if (on) found = true; return `<option value="${esc(r.id)}|${esc(v)}" ${on ? 'selected' : ''}>${esc(r.name)} · ${esc(text)}</option>`; };
+  const list = rests.map((r) => {
+    const here = d.restaurantId === r.id;
+    return `<optgroup label="${esc(r.name)}">${opt(r, 'entrance', here && d.role === 'entrance', 'вход')}${opt(r, 'board', here && d.role === 'board', '📢 табло (экран вызовов)')}${
+      (r.tables || []).map((t) => opt(r, t, here && d.table === t, /^\d+$/.test(t) ? 'стол ' + t : t)).join('')}</optgroup>`;
+  }).join('');
+  // Привязан, но такого места в списке нет (стол убрали из списка столов) — пишем как есть, а не «не привязано»
+  const p = placeOf(d);
+  return (found ? '' : `<option value="" selected disabled>${esc([p.rest || 'ресторан удалён', p.spot || 'без стола'].join(' · '))} — нет в списке столов</option>`)
+    + '<option value="">— не привязано —</option>' + list;
 }
 
 async function loadPending() {
@@ -622,7 +629,7 @@ function deviceRow(d, i) {
       <td><b class="${d.online && t.screen !== false ? 'online' : 'offline'}">${d.online && t.screen === false ? '😴 экран погашен' : d.online ? '🟢 онлайн'
         : d.offAt && d.offAt >= d.lastSeen ? (d.offReason === 'battery' ? '🪫 выключился — сел аккумулятор' : d.offReason === 'screen' ? '😴 экран погашен' : '⏻ выключен кнопкой') : '🔴 офлайн'}</b>${d.pending ? ` · в очереди: ${d.pending}` : ''}
         ${t.wifi ? `<br><small>Wi-Fi: ${esc(t.wifi)} · ${esc(t.rssi)} dBm${t.freq ? ` · ${t.freq < 3000 ? '2.4' : '5'} ГГц` : ''}</small>` : ''}
-        ${t.authFail?.ssid ? `<br><small class="offline">🔑 сеть «${esc(t.authFail.ssid)}» не пускает — похоже, сменили пароль</small>` : ''}
+        ${t.authFail?.ssid ? `<br><small class="offline">🔑 сеть «${esc(t.authFail.ssid)}» не пускает — ${t.authFail.sure === false ? 'проверьте роутер и пароль' : 'похоже, сменили пароль'}</small>` : ''}
         ${t.backup?.ssid ? `<br><small class="offline">📶 через открытую сеть «${esc(t.backup.ssid)}» с ${new Date(t.backup.since).toLocaleTimeString().slice(0, 5)}</small>` : ''}
         ${(() => { const p = t.apPin?.bssid ? t.apPin : t.pin?.bssid ? t.pin : null; // агент 0.1.20+ шлёт привязку как apPin (pin — отпечаток PIN)
           return p ? `<br><small class="hint" title="На прежней точке было 3 обрыва за 15 минут — планшет привязался к другой точке этой же сети">📌 точка …${esc(p.bssid.slice(-5))} (${esc(p.band)}) до ${new Date(p.until).toLocaleTimeString().slice(0, 5)} — частые обрывы были на …${esc(String(p.from || '').slice(-5))} (${esc(p.fromBand)})</small>` : ''; })()}
@@ -656,6 +663,19 @@ function deviceRow(d, i) {
 
 // ---------- Рабочая и тестовая версии: номер версии на планшете и переключение (по планшету, ресторану, всей сети)
 let vers = { instance: 'prod' };
+// Портал открыт со старой версией (сервер обновили, а вкладку — нет): новых пунктов в ней нет — просим обновить страницу
+let pageVersion = '';
+async function checkVersion() {
+  try {
+    const v = (await (await fetch('/api/version', { cache: 'no-store' })).json()).version;
+    if (!pageVersion) pageVersion = v;
+    $('newVer').hidden = !v || v === pageVersion;
+  } catch { /* сервер перезапускается — проверим в следующий раз */ }
+}
+checkVersion();
+setInterval(checkVersion, 60_000);
+addEventListener('focus', checkVersion);
+
 async function loadVersions() {
   vers = await api('/api/devices/_versions').catch(() => ({ instance: 'prod' }));
   if (!rests.length) rests = await api('/api/restaurants').catch(() => []);
