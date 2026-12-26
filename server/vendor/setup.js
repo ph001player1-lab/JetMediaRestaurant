@@ -8,22 +8,22 @@
       asTable: 'Стол', asBoard: 'Табло', now: 'Сейчас', tableHint: 'Выберите стол, на котором стоит планшет', taken: '• — у стола уже есть планшет', noTables: 'Столов нет. Добавьте их в ЛК → «Устройства»',
       boardHint: 'Экран для зала: крупно, цветом и звуком показывает, какой стол зовёт. Поставьте его на видное место, на зарядку', setTable: 'Сделать: {t}', setBoard: 'Сделать табло', save: 'Сохранить', saving: 'Сохраняем…',
       view: 'Вид', digits: 'Цифры', map: 'Схема', both: 'Цифра и схема', noMap: 'Чтобы видеть схему, расставьте столы: ЛК → «Схема зала»',
-      show: 'Показывать', call: 'Вызовы', bill: 'Счёт', order: 'Заказы', sound: 'Звук', loud: 'Громко', soft: 'Тише', off: 'Без звука',
-      dir: 'Экран стоит', h: 'Горизонтально', v: 'Вертикально', flip: 'Перевернуть', lang: 'Язык', one: 'Выберите, что показывать' },
+      show: 'Показывать', call: 'Вызовы', bill: 'Счёт', order: 'Заказы', sound: 'Звук', loud: 'Громко', soft: 'Тише', off: 'Без звука', every: 'Повторять звук каждые', alarm: 'Мигать сильнее, если ждут', sec: 'с', min: 'мин', never: 'Никогда',
+      dir: 'Экран стоит', h: 'Горизонтально', v: 'Вертикально', flip: '180°', lang: 'Язык', one: 'Выберите, что показывать' },
     en: { title: 'Tablet setup', pin: 'Manager PIN', pinHint: 'The same PIN as in the staff app', bad: 'Wrong PIN or not a manager', wait: 'Too many attempts. Wait 10 minutes',
       net: 'No connection to the server. Try again', err: 'Something went wrong. Try again', norest: 'The tablet is not linked to a restaurant. Link it in the portal',
       asTable: 'Table', asBoard: 'Call board', now: 'Now', tableHint: 'Choose the table this tablet stands on', taken: '• — the table already has a tablet', noTables: 'No tables yet. Add them in the cabinet → “Devices”',
       boardHint: 'A screen for the hall: shows which table is calling, big, in colour and with sound. Put it where everyone sees it and keep it charging', setTable: 'Set: {t}', setBoard: 'Make it a call board', save: 'Save', saving: 'Saving…',
       view: 'View', digits: 'Numbers', map: 'Floor plan', both: 'Number and plan', noMap: 'To see the plan, place the tables: cabinet → “Floor plan”',
-      show: 'Show', call: 'Calls', bill: 'Bills', order: 'Orders', sound: 'Sound', loud: 'Loud', soft: 'Quieter', off: 'No sound',
-      dir: 'Screen stands', h: 'Horizontally', v: 'Vertically', flip: 'Upside down', lang: 'Language', one: 'Choose what to show' },
+      show: 'Show', call: 'Calls', bill: 'Bills', order: 'Orders', sound: 'Sound', loud: 'Loud', soft: 'Quieter', off: 'No sound', every: 'Repeat the sound every', alarm: 'Flash faster after', sec: 's', min: 'min', never: 'Never',
+      dir: 'Screen stands', h: 'Horizontally', v: 'Vertically', flip: '180°', lang: 'Language', one: 'Choose what to show' },
     th: { title: 'ตั้งค่าแท็บเล็ต', pin: 'PIN ผู้จัดการ', pinHint: 'PIN เดียวกับแอปพนักงาน', bad: 'PIN ไม่ถูกต้องหรือไม่ใช่ผู้จัดการ', wait: 'ลองหลายครั้งเกินไป กรุณารอ 10 นาที',
       net: 'ไม่มีการเชื่อมต่อ กรุณาลองอีกครั้ง', err: 'ไม่สำเร็จ กรุณาลองอีกครั้ง', norest: 'แท็บเล็ตยังไม่ได้ผูกกับร้าน',
       asTable: 'โต๊ะ', asBoard: 'จอเรียกพนักงาน', now: 'ตอนนี้', tableHint: 'เลือกโต๊ะที่วางแท็บเล็ตนี้', taken: '• — โต๊ะนี้มีแท็บเล็ตแล้ว', noTables: 'ยังไม่มีโต๊ะ',
       boardHint: 'จอสำหรับห้องอาหาร แสดงโต๊ะที่เรียกด้วยตัวเลขใหญ่ สี และเสียง วางในที่เห็นชัดและเสียบชาร์จไว้', setTable: 'ตั้งเป็น: {t}', setBoard: 'ตั้งเป็นจอเรียก', save: 'บันทึก', saving: 'กำลังบันทึก…',
       view: 'มุมมอง', digits: 'ตัวเลข', map: 'ผังร้าน', both: 'ตัวเลขและผัง', noMap: 'วางโต๊ะในผังร้านก่อนจึงจะเห็นผัง',
-      show: 'แสดง', call: 'เรียกพนักงาน', bill: 'เช็คบิล', order: 'ออร์เดอร์', sound: 'เสียง', loud: 'ดัง', soft: 'เบาลง', off: 'ไม่มีเสียง',
-      dir: 'วางจอ', h: 'แนวนอน', v: 'แนวตั้ง', flip: 'กลับหัว', lang: 'ภาษา', one: 'เลือกสิ่งที่จะแสดง' }
+      show: 'แสดง', call: 'เรียกพนักงาน', bill: 'เช็คบิล', order: 'ออร์เดอร์', sound: 'เสียง', loud: 'ดัง', soft: 'เบาลง', off: 'ไม่มีเสียง', every: 'เล่นเสียงซ้ำทุก', alarm: 'กะพริบเร็วขึ้นเมื่อรอเกิน', sec: 'วิ', min: 'นาที', never: 'ไม่ต้อง',
+      dir: 'วางจอ', h: 'แนวนอน', v: 'แนวตั้ง', flip: '180°', lang: 'ภาษา', one: 'เลือกสิ่งที่จะแสดง' }
   };
   var CSS = '#jsetup{position:fixed;top:0;left:0;right:0;bottom:0;z-index:90;background:rgba(0,0,0,.72);overflow-y:auto;font-family:system-ui,-apple-system,Roboto,"Noto Sans Thai",sans-serif;-webkit-tap-highlight-color:transparent}' +
     '#jsetup *{box-sizing:border-box}#jsetup .jb{position:relative;width:92%;max-width:96vmin;margin:3vmin auto;background:#fff;color:#1b1f24;border-radius:3vmin;padding:4vmin}' +
@@ -35,8 +35,8 @@
     '#jsetup .pad button:active{background:#d5dce3}#jsetup .pad .ok{background:#1a8a4a;color:#fff}' +
     '#jsetup .tabs{overflow:hidden;margin:0 -1vmin 1.6vmin}#jsetup .tabs button{float:left;width:50%;border:0;background:none;padding:0 1vmin}#jsetup .tabs span{display:block;border-radius:2.4vmin;padding:2.6vmin 1vmin;font-size:4.2vmin;font-weight:800;background:#eef1f4;color:#1b1f24}' +
     '#jsetup .tabs .on span{background:#1b1f24;color:#fff}#jsetup .seg button{border:.4vmin solid #cdd5dd;border-radius:2vmin;background:#fff;color:#1b1f24;font-size:3.1vmin;font-weight:700;padding:1.8vmin 2.8vmin;margin:0 1.4vmin 1.4vmin 0;min-width:13vmin}' +
-    '#jsetup .seg button.on{border-color:#1a8a4a;background:#1a8a4a;color:#fff}#jsetup .seg button:disabled{opacity:.4}#jsetup .big{display:block;width:100%;border:0;border-radius:2.4vmin;background:#1a8a4a;color:#fff;font-size:4.2vmin;font-weight:800;padding:3vmin;margin-top:2vmin}' +
-    '#jsetup.wide .jb{max-width:150vmin;padding:3vmin 4vmin}#jsetup.wide .sec{float:left;width:50%;min-height:15vmin}#jsetup.wide h3{margin-top:1.4vmin}#jsetup.wide .seg button{min-width:0;padding:1.8vmin 2.2vmin;margin-right:1vmin;font-size:2.9vmin}#jsetup .big{clear:both}' +
+    '#jsetup .seg button.on{border-color:#1a8a4a;background:#1a8a4a;color:#fff}#jsetup .seg button:disabled{opacity:.4}#jsetup .big{display:block;width:100%;border:0;border-radius:2.4vmin;background:#1a8a4a;color:#fff;font-size:4.2vmin;font-weight:800;padding:3vmin;margin-top:2vmin;position:-webkit-sticky;position:sticky;bottom:1vmin}' +
+    '#jsetup.wide .jb{max-width:150vmin;padding:3vmin 4vmin}#jsetup.wide .sec{float:left;width:50%;min-height:13.4vmin}#jsetup.wide h3{margin:1vmin 0 .9vmin;font-size:2.7vmin}#jsetup.wide .seg button{min-width:0;padding:1.6vmin 2vmin;margin:0 .9vmin 1vmin 0;font-size:2.8vmin}#jsetup.wide .tabs span{padding:1.9vmin 1vmin}#jsetup.wide h2{font-size:4.2vmin;margin-bottom:1vmin}#jsetup.wide .big{padding:2.4vmin;margin-top:1vmin}#jsetup .big{clear:both}' +
     '#jsetup .big:disabled{background:#b8c1ca}#jsetup .sw{display:inline-block;width:3vmin;height:3vmin;border-radius:.8vmin;vertical-align:-.4vmin;margin-right:1.2vmin}';
   var box = null, o = null, S = null, timer = null;
   function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -89,6 +89,8 @@
         h += (S.info.role === 'board' ? '' : '<p>' + t('boardHint') + '</p>') + '<div class="sec"><h3>' + t('view') + '</h3>' + seg('view', [['digits', t('digits')], ['map', t('map'), !S.info.floor], ['both', t('both'), !S.info.floor]], view) + (S.info.floor ? '' : '<p>' + t('noMap') + '</p>') +
           '</div><div class="sec"><h3>' + t('show') + '</h3><div class="seg">' + kindBtn('call', '#e02a1b') + kindBtn('bill', '#8b3fd1') + kindBtn('order', '#ffc400') + '</div>' +
           '</div><div class="sec"><h3>' + t('sound') + '</h3>' + seg('sound', [['loud', t('loud')], ['soft', t('soft')], ['off', t('off')]], b.sound) +
+          '</div><div class="sec"><h3>' + t('every') + '</h3>' + seg('every', [[20, '20 ' + t('sec')], [30, '30 ' + t('sec')], [60, '1 ' + t('min')], [120, '2 ' + t('min')], [300, '5 ' + t('min')]].map(function (x) { return [x[0], x[1], b.sound === 'off']; }), b.every) +
+          '</div><div class="sec"><h3>' + t('alarm') + '</h3>' + seg('alarm', [[2, '2 ' + t('min')], [3, '3 ' + t('min')], [5, '5 ' + t('min')], [10, '10 ' + t('min')], [0, t('never')]], b.alarm) +
           '</div><div class="sec"><h3>' + t('dir') + '</h3>' + seg('dir', [['h', t('h')], ['v', t('v')]], b.dir).replace('</div>', '<button data-flip="1"' + (b.flip ? ' class="on"' : '') + '>↻ ' + t('flip') + '</button></div>') +
           '</div><div class="sec"><h3>' + t('lang') + '</h3>' + seg('lang', [['ru', 'Русский'], ['en', 'English'], ['th', 'ไทย']], b.lang) + '</div>' +
           '<button class="big" data-go="board"' + (any && !S.busy ? '' : ' disabled') + '>' + (S.busy ? t('saving') : any ? t(S.info.role === 'board' ? 'save' : 'setBoard') : t('one')) + '</button>';
@@ -142,7 +144,7 @@
     else if (a('t') !== null) S.table = S.info.tables[Number(a('t'))];
     else if (a('k')) S.board.kinds[a('k')] = !S.board.kinds[a('k')];
     else if (a('flip')) S.board.flip = !S.board.flip;
-    else if (a('s')) S.board[a('s')] = a('v');
+    else if (a('s')) S.board[a('s')] = typeof S.board[a('s')] === 'number' ? Number(a('v')) : a('v');
     S.err = '';
     var top = box.scrollTop;
     draw();

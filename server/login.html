@@ -38,7 +38,7 @@ document.getElementById('f').onsubmit = async (e) => {
     body: JSON.stringify({ email: document.getElementById('email').value, password: document.getElementById('pass').value }),
   });
   if (r.ok) location.href = '/';
-  else document.getElementById('err').textContent = 'Неверная почта или пароль';
+  else document.getElementById('err').textContent = r.status === 429 ? 'Слишком много неверных попыток. Подождите 10 минут' : r.status === 403 ? 'Неверная почта или пароль' : 'Сервер не отвечает. Попробуйте ещё раз';
 };
 </script>
 </body>

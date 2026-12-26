@@ -571,6 +571,42 @@ const ROLES = ['super', 'admin'];
 const hashPass = (pass, salt = crypto.randomBytes(16).toString('hex')) => ({ salt, hash: crypto.scryptSync(String(pass), salt, 32).toString('hex') });
 const passOk = (a, pass) => !!a?.hash && crypto.timingSafeEqual(Buffer.from(a.hash, 'hex'), crypto.scryptSync(String(pass ?? ''), a.salt, 32));
 const ADMIN_SESSION_MS = 30 * 864e5;
+
+// ---------- Подбор PIN и паролей: после нескольких неверных попыток — пауза
+// Считаем по адресу в интернете (10 за 10 минут) и по ресторану или админу (40 за сутки). «Свой» адрес — с которого сюда
+// уже входили за последние 60 дней — считается отдельно и мягче (20 и 100): чужой подбор не закроет вход официантам
+// ресторана. Предел есть и у своих: гости сидят в том же Wi-Fi. Кто уже вошёл, того это не касается.
+const TEN_MIN = 10 * 60_000, KNOWN_IP_MS = 60 * 864e5;
+const fails = new Map(); // ключ → время неудачных попыток
+const failsOf = (key, ms, now) => (fails.get(key) || []).filter((t) => now - t < ms).length;
+const failAdd = (key, now) => fails.set(key, [...(fails.get(key) || []).slice(-299), now]);
+setInterval(() => { for (const [k, l] of fails) if (Date.now() - l.at(-1) > 864e5) fails.delete(k); }, 3600_000).unref();
+db.knownIps ??= {}; // «staff|ресторан» или «admin|id» → { отпечаток адреса: когда входили }
+// адрес клиента: Caddy пишет его последним в X-Forwarded-For
+const ipOf = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',').pop().trim().replace(/^::ffff:/, '');
+function loginGate(kind, who, name, req) {
+  const now = Date.now(), raw = ipOf(req), ip = raw.includes(':') ? raw.split(':').slice(0, 4).join(':') : raw; // IPv6 — вся подсеть /64
+  const tag = crypto.createHash('sha256').update(ip).digest('hex').slice(0, 12), mine = `${kind}|${who}`;
+  const known = !!who && now - (db.knownIps[mine]?.[tag] || 0) < KNOWN_IP_MS, max = known ? 100 : 40;
+  const kIp = `${kind}|ip|${ip}`, kWho = `${mine}|${known ? 'known' : 'other'}`;
+  if (failsOf(kIp, TEN_MIN, now) >= (known ? 20 : 10) || (who && failsOf(kWho, 864e5, now) >= max)) throw fail(429, 'login-wait');
+  return {
+    bad() {
+      failAdd(kIp, now);
+      if (!who) return;
+      failAdd(kWho, now);
+      if (failsOf(kWho, 864e5, now) === max) {
+        tgAlert(`🔐 ${name}: ${max} неверных ${kind === 'staff' ? 'PIN в приложении персонала' : 'паролей портала'} за сутки — похоже на подбор. `
+          + `${known ? 'Новый вход' : 'Вход с незнакомых адресов'} закрыт на сутки; кто уже вошёл — работает как обычно`);
+      }
+    },
+    ok() {
+      const l = { ...(db.knownIps[mine] || {}), [tag]: now };
+      db.knownIps[mine] = Object.fromEntries(Object.entries(l).filter(([, at]) => now - at < KNOWN_IP_MS).sort((x, y) => y[1] - x[1]).slice(0, 50));
+      save();
+    },
+  };
+}
 db.admins ??= [];
 db.adminSessions ??= {};
 // Первый запуск: суперадмин с паролем из ADMIN_PASSWORD (дальше пароль меняется в портале)
@@ -819,7 +855,7 @@ function diagDevices(b, q, req) {
         pinFromAdmin: db.servicePin ? pin === db.servicePin.hash.slice(0, 8) : null, // PIN сервисного меню — из админки (сам PIN не показываем)
         offlineAlert: d.offlineAlert || 0, quiet: d.quiet || 0, offAt: d.offAt || 0, offReason: d.offReason || '', onAt: d.onAt || 0, bootAt: d.bootAt || 0,
         ip: d.ip || '', telemetry, outages: d.outages || [], netlog: d.netlog || [], events: d.events || [], scan: d.scan || null, upd: d.upd || null,
-        pageFix: d.pageFix || null,
+        pageFix: d.pageFix || null, keyOk: !DEVICE_KEY || d.keyV === KEY_V, noKey: d.noKey || 0,
       };
     }),
     restaurants: Object.values(db.restaurants).map((r) => ({ id: r.id, name: r.name, hours: r.hours || null, used: hoursOf(r), detected: detected(r.id) })),
@@ -934,13 +970,16 @@ function adminsApi(method, p, b, me) {
   return publicAdmin(a);
 }
 
+// Планшеты, гости и табло шлют короткие запросы; большие (меню, файлы) — только после входа
+const bodyMax = (req) => (/^\/api\/(device|guest|board|kitchen)\/|^\/api\/(admin|staff)\/login/.test(req.url) ? 512 * 1024 : MAX_BODY);
 function readBody(req) {
+  const max = bodyMax(req);
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) { reject(fail(413, 'request is too large')); req.destroy(); } else chunks.push(c);
+      if (size > max) { reject(fail(413, 'request is too large')); req.destroy(); } else chunks.push(c);
     });
     req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch { resolve({}); } });
   });
@@ -981,19 +1020,32 @@ function send(res, code, data, type = 'application/json') {
 
 // ---------- Планшет
 
+const KEY_V = DEVICE_KEY ? crypto.createHash('sha256').update(DEVICE_KEY).digest('hex').slice(0, 8) : ''; // отпечаток нынешнего ключа
+// Ждут подтверждения в портале: не больше 50 последних, не дольше суток, только нужные поля (прислать сюда может кто угодно)
+function addPending(b, req) {
+  const id = String(b.id), t = b.telemetry && typeof b.telemetry === 'object' ? b.telemetry : {}, now = Date.now();
+  if (!/^[\w.:-]{3,64}$/.test(id)) return;
+  db.pending[id] = { id, telemetry: { model: cut(t.model, 60), version: cut(t.version, 20), wifi: cut(t.wifi, 64) }, lastSeen: now, keyGiven: !!b.key,
+    known: !!db.devices[id], ip: ipOf(req) };
+  const old = Object.values(db.pending).sort((x, y) => y.lastSeen - x.lastSeen);
+  old.forEach((x, i) => { if (i >= 50 || now - x.lastSeen > 864e5) delete db.pending[x.id]; });
+  saveLazy();
+}
 function devicePoll(b, q, req) {
   if (!b.id) throw fail(400, 'id required');
-  // Новые устройства — только с ключом регистрации; уже известные пускаем как есть.
-  // Без ключа или с неверным устройство ждёт в портале: администратор может добавить его вручную.
-  if (DEVICE_KEY && b.key !== DEVICE_KEY && !db.devices[b.id]) {
-    db.pending[b.id] = {
-      id: b.id, telemetry: b.telemetry || {}, lastSeen: Date.now(), keyGiven: !!b.key,
-      ip: req.headers['x-forwarded-for'] || req.socket.remoteAddress,
-    };
-    save();
+  // Номер планшета — не секрет (он есть в адресе страницы), поэтому решает ключ регистрации:
+  //  • новое устройство без верного ключа ждёт в портале — администратор может добавить его вручную;
+  //  • планшет, который хоть раз пришёл с верным ключом, без него больше не пускаем: это кто-то чужой с его номером
+  //    (или планшет перенастроили без ключа — тогда «Добавить» в портале);
+  //  • добавленный вручную без ключа работает, но пароли Wi-Fi и отпечаток PIN не получает.
+  const keyOk = !DEVICE_KEY || b.key === DEVICE_KEY, was = db.devices[b.id];
+  if (!keyOk && (!was || was.keyV === KEY_V)) {
+    addPending(b, req);
     throw fail(403, 'bad device key');
   }
   const d = (db.devices[b.id] ??= { id: b.id, firstSeen: Date.now(), queue: [] });
+  if (keyOk && DEVICE_KEY && (d.keyV !== KEY_V || d.noKey)) { d.keyV = KEY_V; delete d.noKey; delete db.pending[b.id]; save(); }
+  if (!keyOk && !d.noKey) { d.noKey = Date.now(); save(); }
   if (d.restaurantId) { bump(`up|${d.restaurantId}|${day()}`); bump(`dup|${d.id}|${day()}`); }
   // обрыв глазами планшета (агент 0.1.14+): приходит с первым удачным опросом после двух и более неудачных
   const outage = b.outage && typeof b.outage === 'object' ? outageRecord(d, b.outage) : null;
@@ -1049,7 +1101,7 @@ function devicePoll(b, q, req) {
   d.telemetry = b.telemetry || {};
   if (Date.now() - (d.lastSeen || 0) > ONLINE_MS) d.backAt = Date.now(); // снова на связи — сторож страницы ждёт её заново
   d.lastSeen = Date.now();
-  d.ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+  d.ip = ipOf(req);
   // Страница планшета сама восстанавливается: привязан к столу или входу, а показывает не ту страницу (например,
   // после переустановки агента загрузчиком) — шлём нужную. Страницу, заданную вручную кнопкой «Страница», не трогаем
   const want = d.urlWant !== undefined ? d.urlWant : d.restaurantId && placed(d) ? guestUrl(d) : null;
@@ -1065,12 +1117,12 @@ function devicePoll(b, q, req) {
   const out = { commands, allowOpenWifi: !!db.allowOpenWifi };
   // сеть ресторана из админки — только планшетам этого ресторана и только когда изменилась
   const wf = wifiFor(d);
-  if ((wf.nets.length || d.telemetry.wifiV) && d.telemetry.wifiV !== wf.v) {
+  if (keyOk && (wf.nets.length || d.telemetry.wifiV) && d.telemetry.wifiV !== wf.v) {
     const first = wf.nets.find((n) => n.ssid === wf.primary) || wf.nets[0] || {};
     // ssid / pass / pass2 — для агента 0.1.17 (он знает одну сеть)
     out.wifi = { v: wf.v, nets: wf.nets, primary: wf.primary, ssid: first.ssid || '', pass: first.pass || '', pass2: first.pass2 || '' };
   }
-  if (db.servicePin) out.pin = { salt: db.servicePin.salt, hash: db.servicePin.hash };
+  if (keyOk && db.servicePin) out.pin = { salt: db.servicePin.salt, hash: db.servicePin.hash };
   return out;
 }
 
@@ -1394,6 +1446,13 @@ function wifiFor(d) {
   return { nets, primary, v: nets.length ? sha256(JSON.stringify([nets, primary])).slice(0, 10) : '' };
 }
 const netsPublic = (list, full) => (list || []).map((n) => (full ? n : { ssid: n.ssid, pass: n.pass ? '••••••••' : '', pass2: n.pass2 ? '••••••••' : '', primary: n.primary }));
+// Ресторан глазами админа без права редактирования: PIN, код ресторана, пароли Wi-Fi, ключи вебхука и экрана кухни скрыты
+function noSecrets(r, me) {
+  if (permOf(me, 'rest') === 'edit') return r;
+  const { staffCode, syncKey, ...x } = r, hide = (l) => (l || []).map((m) => ({ ...m, ...(m.pin ? { pin: '••••' } : {}) }));
+  return { ...x, secretsHidden: true, staff: hide(r.staff), staffArchive: hide(r.staffArchive), wifiList: netsPublic(r.wifiList, false),
+    ...(r.flow ? { flow: { ...r.flow, kitchenKey: '' } } : {}) };
+}
 const netsSig = (list) => JSON.stringify(list || []);
 // Сообщения о Wi-Fi копим минуту и шлём одним сообщением на ресторан (одинаковые — не чаще раза в 30 минут)
 const wifiQueue = [], wifiSent = {};
@@ -1805,7 +1864,7 @@ function slidesFor(r, dev) {
       // strict — без картинки на языке гостя реклама не показывается (у акций — запасная картинка)
       type: 'ad', id: a.id, image: a.image, images: a.images || {}, off: a.langOff || [], strict: true,
       phone: a.phone || '', // рекламодатель и название — только для поиска в портале
-      qr: a.link ? `${PUBLIC_URL}/go/a/${a.id}?r=${r.id}${dev ? `&d=${encodeURIComponent(dev)}` : ''}` : '', ...qrPlace(a), ...framing(a),
+      qr: a.link ? `${PUBLIC_URL}/go/a/${a.id}?r=${r.id}${dev ? `&t=${scanCode(dev)}` : ''}` : '', ...qrPlace(a), ...framing(a),
       cta: a.cta?.enabled ? publicCta(a.cta) : null,
     }));
   // ИИ-персонаж — первым слайдом карусели
@@ -1838,6 +1897,10 @@ function scans(id, rid = '*') {
 }
 
 // Скан QR из рекламы или акции: считаем и перенаправляем на ссылку рекламодателя
+// В QR рекламы — не номер планшета, а его короткий код: из кода номер не узнать, а скан планшету засчитаем
+db.scanSalt ??= crypto.randomBytes(12).toString('hex');
+const scanCode = (id) => crypto.createHash('sha256').update(db.scanSalt + id).digest('hex').slice(0, 8);
+const deviceOfCode = (code) => (/^[a-f0-9]{8}$/.test(code || '') ? Object.keys(db.devices).find((id) => scanCode(id) === code) : '');
 function qrRedirect(kind, id, rid, dev) {
   const r = db.restaurants[rid];
   const target = kind === 'a' ? db.ads.find((a) => a.id === id) : (r?.promos || []).find((p) => p.id === id);
@@ -1941,12 +2004,14 @@ function placeDevice(d, rid, role, table) {
   delete d.urlWant; // привязали — страница стола, входа или табло
   d.queue = [...(d.queue || []).filter((c) => c.type !== 'url'), { type: 'url', url: rid && placed(d) ? guestUrl(d) : '' }];
 }
-// Настройки табло: вид (пусто — сам: есть схема зала — цифра и схема, нет — цифры), что показывать, звук, как стоит экран
-const BOARD_DEF = { view: '', kinds: { call: true, bill: true, order: true }, sound: 'loud', dir: 'h', flip: false, lang: '' };
+// Настройки табло: вид (пусто — сам: есть схема зала — цифра и схема, нет — цифры), что показывать, звук, как стоит экран;
+// every — как часто повторять звук (с), alarm — через сколько минут ожидания мигать сильнее (0 — никогда)
+const BOARD_DEF = { view: '', kinds: { call: true, bill: true, order: true }, sound: 'loud', every: 60, alarm: 5, dir: 'h', flip: false, lang: '' };
 function cleanBoard(b, old = {}) {
   const x = { ...BOARD_DEF, ...old }, one = (v, list, def) => (list.includes(v) ? v : def);
   return {
     view: one(b.view, ['', 'digits', 'map', 'both'], x.view), sound: one(b.sound, ['loud', 'soft', 'off'], x.sound),
+    every: one(Number(b.every), [20, 30, 60, 120, 300], x.every), alarm: b.alarm === undefined ? x.alarm : one(Number(b.alarm), [0, 2, 3, 5, 10], x.alarm),
     dir: one(b.dir, ['h', 'v'], x.dir), flip: b.flip === undefined ? !!x.flip : !!b.flip, lang: one(b.lang, ['ru', 'en', 'th'], x.lang || 'ru'),
     kinds: Object.fromEntries(Object.keys(BOARD_DEF.kinds).map((k) => [k, b.kinds?.[k] === undefined ? x.kinds[k] !== false : !!b.kinds[k]])),
   };
@@ -1986,22 +2051,19 @@ async function boardState(b, q) {
     pv, ...(q.pv === pv ? {} : { plan }) };
 }
 // Настройка планшета прямо с экрана: PIN менеджера этого ресторана → стол или табло. Неверный PIN: 5 раз с планшета или
-// 20 раз на ресторан за час — пауза (окно открывают и гости, и дети)
-const pinFails = new Map();
-const PIN_WAIT_MS = 10 * 60_000;
-function pinGate(key, max, now) {
-  const list = (pinFails.get(key) || []).filter((t) => now - t < (key[0] === 'r' ? 3600_000 : PIN_WAIT_MS));
-  if (list.length) pinFails.set(key, list); else pinFails.delete(key);
-  if (list.length >= max) throw fail(429, 'pin-wait');
-  return () => pinFails.set(key, [...list, now]);
-}
+// 20 раз на ресторан за час, 60 за сутки — пауза (окно открывают и гости, и дети)
 function deviceSetup(b) {
   const d = db.devices[String(b.d || '')], r = d && db.restaurants[d.restaurantId], now = Date.now();
   if (!d || !r || d.showRest) throw fail(400, 'no-rest');
-  const bad = [pinGate(`d${d.id}`, 5, now), pinGate(`r${r.id}`, 20, now)];
+  const kd = `setup|d|${d.id}`, kr = `setup|r|${r.id}`;
+  if (failsOf(kd, TEN_MIN, now) >= 5 || failsOf(kr, 3600_000, now) >= 20 || failsOf(kr, 864e5, now) >= 60) throw fail(429, 'pin-wait');
   const pin = String(b.pin || '').trim(), m = pin && (r.staff || []).find((x) => x.role === 'manager' && x.pin === pin);
-  if (!m) { bad.forEach((f) => f()); throw fail(403, 'pin-bad'); }
-  pinFails.delete(`d${d.id}`);
+  if (!m) {
+    failAdd(kd, now); failAdd(kr, now);
+    if (failsOf(kr, 864e5, now) === 60) tgAlert(`🔐 ${r.name}: на планшетах 60 раз за сутки ввели неверный PIN менеджера (последний — ${deviceName(d)}). «Настройка планшета» закрыта на сутки, в портале всё работает`);
+    throw fail(403, 'pin-bad');
+  }
+  fails.delete(kd);
   if (b.board && typeof b.board === 'object') {
     const was = d.role === 'board';
     d.board = cleanBoard(b.board, d.board);
@@ -2307,10 +2369,12 @@ function session(token) {
   return { s, r, member };
 }
 
-function staffLogin(b) {
+function staffLogin(b, q, req) {
   const r = Object.values(db.restaurants).find((x) => x.staffCode === String(b.code || '').trim());
+  const gate = loginGate('staff', r?.id || '', r?.name || '', req);
   const member = r && (r.staff || []).find((m) => m.pin === String(b.pin || '').trim());
-  if (!member) throw fail(403, 'wrong code or pin');
+  if (!member) { gate.bad(); throw fail(403, 'wrong code or pin'); }
+  gate.ok();
   const token = crypto.randomBytes(18).toString('base64url');
   db.sessions[token] = { restaurantId: r.id, staffId: member.id, at: Date.now(), onShift: true, shiftAt: Date.now(), subs: [], lang: b.lang || 'en' };
   logEvent(r.id, 'shift', { by: member.id, bn: member.name, on: true });
@@ -4726,13 +4790,15 @@ function admin(method, p, b, me, q) {
   if (p.startsWith('/api/telegram')) return telegramAdmin(method, p, b);
   if (method === 'GET' && p === '/api/pending') {
     // Ожидающие подтверждения за последние сутки
-    return Object.values(db.pending).filter((d) => Date.now() - d.lastSeen < 864e5);
+    return Object.values(db.pending).filter((d) => Date.now() - d.lastSeen < 864e5).map((d) => ({ ...d, name: db.devices[d.id] ? deviceName(db.devices[d.id]) : '' }));
   }
   let pm = p.match(/^\/api\/pending\/([^/]+)(\/approve)?$/);
   if (pm && db.pending[decodeURIComponent(pm[1])]) {
     const pd = db.pending[decodeURIComponent(pm[1])];
     if (method === 'POST' && pm[2]) {
-      db.devices[pd.id] = { id: pd.id, firstSeen: Date.now(), queue: [], telemetry: pd.telemetry, lastSeen: pd.lastSeen, ip: pd.ip };
+      // уже известный планшет перенастроили без ключа — снова пускаем (без паролей Wi-Fi), привязка к столу остаётся
+      if (db.devices[pd.id]) delete db.devices[pd.id].keyV;
+      else db.devices[pd.id] = { id: pd.id, firstSeen: Date.now(), queue: [], telemetry: pd.telemetry, lastSeen: pd.lastSeen, ip: pd.ip };
     }
     if ((method === 'POST' && pm[2]) || (method === 'DELETE' && !pm[2])) {
       delete db.pending[pd.id];
@@ -4753,7 +4819,7 @@ function admin(method, p, b, me, q) {
   if (method === 'GET' && p === '/api/devices') {
     const list = () => {
       const now = Date.now();
-      return Object.values(db.devices).filter((d) => !scope || scope.has(d.restaurantId)).map(({ queue, wifiList, ...d }) => {
+      return Object.values(db.devices).filter((d) => !scope || scope.has(d.restaurantId)).map(({ queue, wifiList, keyV, ...d }) => {
         const r = db.restaurants[d.restaurantId];
         return { ...d, online: now - d.lastSeen < ONLINE_MS, pending: (queue || []).length, work: workStats(d, now),
           outages: (d.outages || []).slice(0, 30).map((x) => (r && !isWorking(r, x.start, 0) ? { ...x, off: true } : x)) };
@@ -4768,12 +4834,14 @@ function admin(method, p, b, me, q) {
       return list.map((r) => ({ ...pick(r, ['id', 'name', 'district', 'address', 'geo', 'langs', 'tariff', 'tables', 'blockedAds', 'blockedCats']),
         hoursInfo: { used: hoursOf(r), usedText: hoursText(hoursOf(r)) } }));
     }
-    return list.map((r) => ({ ...r, menuSource: publicSource(r.menuSource), tagRules: r.tagRules || DEFAULT_RULES, customTags: r.customTags || [], menuIssues: menuIssues(r),
+    return list.map((r) => ({ ...noSecrets(r, me), menuSource: publicSource(r.menuSource), tagRules: r.tagRules || DEFAULT_RULES, customTags: r.customTags || [], menuIssues: menuIssues(r),
       hoursInfo: { detected: detected(r.id), used: hoursOf(r), usedText: hoursText(hoursOf(r)) },
       wifiStatus: wifiStatus(r) }));
   }
   if (method === 'POST' && p === '/api/restaurants') {
     if (scope && !scope.has(b.id)) throw fail(403, 'Нет доступа к этому ресторану');
+    // страницу открыли, когда секреты были скрыты, а право дали потом: звёздочки вместо PIN и паролей не сохраняем
+    if (JSON.stringify([b.staff, b.wifiList]).includes('••••')) throw fail(409, 'PIN и пароли на этой странице скрыты — обновите страницу и повторите');
     const id = b.id || uid();
     const prev = db.restaurants[id] || { staffCode: String(crypto.randomInt(100000, 1000000)) };
     mergeSections(b, { staff: prev.staff, menu: prev.menu, promos: prev.promos, customTags: prev.customTags });
@@ -4822,7 +4890,7 @@ function admin(method, p, b, me, q) {
       })));
     }
     save();
-    return db.restaurants[id];
+    return { ...db.restaurants[id], menuSource: publicSource(db.restaurants[id].menuSource) };
   }
   // Районы и схема острова для карты; ссылка Google Maps → координаты и ближайший район
   if (method === 'GET' && p === '/api/geo') return { districts: DISTRICTS, outline: OUTLINE };
@@ -5779,7 +5847,7 @@ const server = http.createServer(async (req, res) => {
     }
     const go = req.method === 'GET' && url.pathname.match(/^\/go\/([ap])\/([\w-]+)$/);
     if (go) {
-      const target = qrRedirect(go[1], go[2], url.searchParams.get('r'), url.searchParams.get('d'));
+      const target = qrRedirect(go[1], go[2], url.searchParams.get('r'), deviceOfCode(url.searchParams.get('t')));
       if (!target) return send(res, 404, { error: 'link not found' });
       res.writeHead(302, { location: target });
       return res.end();
@@ -5823,10 +5891,13 @@ const server = http.createServer(async (req, res) => {
       // «admin» — прежний логин портала: это суперадмин
       const email = String(body.email || '').trim().toLowerCase();
       const a = db.admins.find((x) => x.email === (email === 'admin' ? SUPER_EMAIL : email) && !x.disabled);
+      const gate = loginGate('admin', a?.id || '', a?.email || '', req);
       if (!passOk(a, body.password)) {
+        gate.bad();
         await new Promise((r) => setTimeout(r, 1000)); // притормаживаем подбор пароля
         return send(res, 403, { error: 'wrong email or password' });
       }
+      gate.ok();
       const token = crypto.randomBytes(24).toString('base64url');
       db.adminSessions[token] = { adminId: a.id, at: Date.now() };
       a.lastLogin = Date.now();
@@ -5863,6 +5934,9 @@ const server = http.createServer(async (req, res) => {
     send(res, e.status || 500, { error: e.message });
   }
 });
+// Номера из запросов («планшет», «сессия», «ресторан») ищем только среди своих записей: у обычного объекта JavaScript
+// есть встроенные поля (__proto__, constructor), и запрос с таким «номером» портил бы память сервера
+for (const v of Object.values(db)) if (v && typeof v === 'object' && !Array.isArray(v)) Object.setPrototypeOf(v, null);
 server.listen(PORT, () => console.log(`JET MEDIA server on :${PORT}`));
 if (dbRestored) tgAlert(`🔴 Файл базы был повреждён — сервер поднялся с копии от ${clock(dbRestored.at)}. Проверьте заказы и правки после этого времени. Повреждённый файл сохранён: ${path.basename(dbRestored.keep)}`);
 

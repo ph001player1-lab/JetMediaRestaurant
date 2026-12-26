@@ -502,7 +502,7 @@ async function loadPending() {
   $('pending').innerHTML = list.map((d) => {
     const t = d.telemetry || {};
     return `<tr><td>${esc(t.model || '')}<br><small>${esc(d.id)}</small></td>
-      <td>${t.wifi ? `Wi-Fi: ${esc(t.wifi)}` : ''}<br><small>${d.keyGiven ? 'неверный ключ' : 'ключ не указан'}</small></td>
+      <td>${t.wifi ? `Wi-Fi: ${esc(t.wifi)}` : ''}<br><small>${d.known ? `<span class="offline">Уже есть в системе: ${esc(d.name)}, но пришёл ${d.keyGiven ? 'с неверным ключом' : 'без ключа'}. Перенастраивали этот планшет — «Добавить», нет — «Скрыть»: это кто-то чужой</span>` : d.keyGiven ? 'неверный ключ' : 'ключ не указан'}</small></td>
       <td>${new Date(d.lastSeen).toLocaleString()}</td>
       <td><button data-approve="${esc(d.id)}">Добавить</button><button data-dismiss="${esc(d.id)}">Скрыть</button></td></tr>`;
   }).join('');
@@ -627,6 +627,7 @@ function deviceRow(d, i) {
         ${(() => { const p = t.apPin?.bssid ? t.apPin : t.pin?.bssid ? t.pin : null; // агент 0.1.20+ шлёт привязку как apPin (pin — отпечаток PIN)
           return p ? `<br><small class="hint" title="На прежней точке было 3 обрыва за 15 минут — планшет привязался к другой точке этой же сети">📌 точка …${esc(p.bssid.slice(-5))} (${esc(p.band)}) до ${new Date(p.until).toLocaleTimeString().slice(0, 5)} — частые обрывы были на …${esc(String(p.from || '').slice(-5))} (${esc(p.fromBand)})</small>` : ''; })()}
         ${t.hold?.ssid ? `<br><small class="hint" title="Агент 0.1.20+: пока связь есть, планшет держится этой сети — сам Android на другие сети не переключается. Уходит при обрыве, устойчиво слабом сигнале или на сеть 5 ГГц">🔒 держится «${esc(t.hold.ssid)}» с ${new Date(t.hold.since).toLocaleTimeString().slice(0, 5)}</small>` : ''}
+        ${d.noKey ? '<br><small class="warn" title="Настраивали без ключа регистрации. Планшет работает, но новые пароли Wi-Fi и PIN сервисного меню из портала не получит. Исправить: подключить по USB и запустить provision.cmd с файлом device-key.txt">🔑 без ключа: пароли Wi-Fi и PIN не получает</small>' : ''}
         ${outagesBox(d)}
         ${crashesBox(d)}
         ${scanBox(d)}
@@ -874,8 +875,9 @@ async function edit(id) {
   const ws = cur.wifiStatus;
   $('rWifiInfo').innerHTML = ws && ws.total ? `Получили сеть: <b>${ws.got} из ${ws.total}</b> планшетов${ws.old ? ` · со старым агентом (не получат, пока не обновить): ${ws.old}` : ''}` : '';
   if (vers.instance === 'test') $('rWifiInfo').innerHTML += '<br>Это тестовая админка: Wi-Fi ресторана меняется в рабочей (app.jetmedia.dev).';
-  if (!ads.length) ads = await api('/api/ads').catch(() => []);
-  if (!adCats.length) adCats = await api('/api/ad-cats').catch(() => []);
+  // у админа может не быть доступа к «Рекламе» — тогда карточка открывается без её списков
+  if (!ads.length) ads = await api('/api/ads').then((x) => (Array.isArray(x) ? x : []), () => []);
+  if (!adCats.length) adCats = await api('/api/ad-cats').then((x) => (Array.isArray(x) ? x : []), () => []);
   cur.blockedAds ||= [];
   // типы: у ресторана, где ещё не выбирали, каннабис по умолчанию не показывается
   const bc = cur.blockedCats ?? ['cannabis'];
@@ -904,6 +906,7 @@ async function edit(id) {
     + issuesInfo(cur.menuIssues);
   $('staffInfo').innerHTML = cur.staffCode
     ? `Приложение персонала: <b>${location.origin}/staff/</b> · код ресторана: <b>${esc(cur.staffCode)}</b> · каждый сотрудник входит со своим PIN`
+    : cur.secretsHidden ? '🔒 Код ресторана, PIN, пароли Wi-Fi и ключи видит только админ с правом «редактирование»'
     : 'Сохраните ресторан, чтобы получить код для персонала.';
   renderTags();
   renderMenu();
@@ -1128,7 +1131,7 @@ async function saveRestaurant(notice) {
   if (cur.hours.mode === 'manual' && (!cur.hours.from || !cur.hours.to)) return alert('Часы работы «только вручную»: укажите время «с» и «до», например 10:00 и 24:00');
   if (GEO) { cur.district = $('rDistrict').value; cur.address = $('rAddress').value.trim(); }
   // список уже показан для этого ресторана — берём отметки из него
-  if ($('rBlocked').dataset.rid === (cur.id || '')) cur.blockedAds = [...document.querySelectorAll('#rBlocked [data-blk]:checked')].map((x) => x.dataset.blk);
+  if ($('rBlocked').dataset.rid === (cur.id || '') && ads.length) cur.blockedAds = [...document.querySelectorAll('#rBlocked [data-blk]:checked')].map((x) => x.dataset.blk);
   if ($('rCats').dataset.rid === (cur.id || '') && adCats.length) cur.blockedCats = [...document.querySelectorAll('#rCats [data-bcat]:checked')].map((x) => x.dataset.bcat);
   // Язык по умолчанию — первым в списке, остальные следом
   cur.langs = [$('rLang').value, ...['en', 'th', 'ru', 'zh'].filter((l) => l !== $('rLang').value)];

@@ -19,10 +19,11 @@
   #scr div { position: absolute; white-space: nowrap; }
   .tx { display: -webkit-flex; display: flex; align-items: center; justify-content: center; line-height: 1; font-weight: 900; }
   .tx.l { justify-content: flex-start; } .tx.b { font-weight: 700; }
-  /* первые 10 секунд и после 2 минут ожидания — мигает негативом раз в секунду; между ними — спокойно «дышит» */
+  /* первые 10 секунд — мигает негативом раз в секунду; дальше спокойно «дышит»; ждут дольше, чем задано в настройке
+     «Мигать сильнее» (обычно 5 минут), — мигает вдвое чаще. Чаще трёх вспышек в секунду нельзя: опасно для людей с эпилепсией */
   @keyframes inv { 0%, 49% { opacity: 0; } 50%, 100% { opacity: 1; } }
   @keyframes dim { 0%, 100% { opacity: 0; } 50% { opacity: .3; } }
-  .inv { opacity: 0; animation: inv 1s linear infinite; }
+  .inv { opacity: 0; animation: inv 1s linear infinite; } .inv.fast { animation-duration: .5s; }
   .dim { left: 0; top: 0; right: 0; bottom: 0; background: #000; opacity: 0; animation: dim 2.4s ease-in-out infinite; }
   #net, #tap { position: absolute; left: 0; right: 0; z-index: 20; display: none; text-align: center; font-weight: 700; font-size: 6vmin; line-height: 1.1; padding: 1.6vmin 3vmin; white-space: normal; }
   #net { top: 0; background: #fff; color: #c62828; } #tap { bottom: 0; background: #ffc400; color: #0b0f14; font-size: 5vmin; }
@@ -80,9 +81,9 @@ function div(x, y, w, h, style, cls, inner) {
 function digits(x, y, w, h, text, cls) { var fs = fit(text, w, h, false, DIG); return div(x, y, w, h, 'font-size:' + fs + 'px;padding-top:' + Math.round(fs * 0.035) + 'px;', 'tx' + (cls || ''), esc(text)); }
 
 function look(c) {
-  if (c.who) return { bg: KIND.going[0], fg: KIND.going[1], label: t('going'), strong: false, calm: true };
-  var s = (now() - c.at) / 1000;
-  return { bg: KIND[c.kind][0], fg: KIND[c.kind][1], label: t(c.kind), strong: s < 10 || s >= 120, calm: c.kind === 'order' };
+  if (c.who) return { bg: KIND.going[0], fg: KIND.going[1], label: t('going'), strong: '', calm: true };
+  var s = (now() - c.at) / 1000, al = st.board.alarm === undefined ? 5 : st.board.alarm;
+  return { bg: KIND[c.kind][0], fg: KIND[c.kind][1], label: t(c.kind), strong: al && s >= al * 60 ? 'inv fast' : s < 10 ? 'inv' : '', calm: c.kind === 'order' };
 }
 // Карточка вызова: номер, что нужно, сколько ждёт (или кто идёт)
 function tile(c, x, y, w, h, r, small) {
@@ -102,7 +103,7 @@ function tile(c, x, y, w, h, r, small) {
   }
   var round = 'overflow:hidden;border-radius:' + (r || 0) + 'px;';
   return div(x, y, w, h, round + 'background:' + L.bg + ';color:' + L.fg + ';', '', (L.strong || L.calm ? '' : '<div class="dim"></div>') + body) +
-    (L.strong ? div(x, y, w, h, round + 'background:' + L.fg + ';color:' + L.bg + ';', 'inv', body) : '');
+    (L.strong ? div(x, y, w, h, round + 'background:' + L.fg + ';color:' + L.bg + ';', L.strong, body) : '');
 }
 
 // ---------- Схема зала: все зоны на одном экране; раскладываем зоны так, чтобы столы вышли покрупнее
@@ -150,7 +151,7 @@ function mapHtml(x, y, w, h, calls) {
         }
         var L = look(c), inner = digits(s1 * (rd ? 0.12 : 0.06), s2 * 0.12, s1 * (rd ? 0.76 : 0.88), s2 * 0.76, num);
         top += div(tx, ty, s1, s2, 'overflow:hidden;' + rad + 'background:' + L.bg + ';color:' + L.fg + ';', '', (L.strong || L.calm ? '' : '<div class="dim"></div>') + inner) +
-          (L.strong ? div(tx, ty, s1, s2, 'overflow:hidden;' + rad + 'background:' + L.fg + ';color:' + L.bg + ';', 'inv', inner) : '');
+          (L.strong ? div(tx, ty, s1, s2, 'overflow:hidden;' + rad + 'background:' + L.fg + ';color:' + L.bg + ';', L.strong, inner) : '');
       });
       cx += (b.w + 0.7) * U;
     });
@@ -201,7 +202,7 @@ function place() {
 function render() {
   if (!st || !st.board) return;
   place();
-  var calls = st.calls, v = viewOf(), key = [W, H, v, lang(), pv, JSON.stringify(st.board), calls.map(function (c) { return c.id + c.kind + (c.who || '') + (look(c).strong ? '!' : '') + (now() - c.at >= 36e5 ? 'h' : ''); }).join()].join('|');
+  var calls = st.calls, v = viewOf(), key = [W, H, v, lang(), pv, JSON.stringify(st.board), calls.map(function (c) { return c.id + c.kind + (c.who || '') + look(c).strong + (now() - c.at >= 36e5 ? 'h' : ''); }).join()].join('|');
   if (key !== sig) {
     sig = key;
     var html = '', n = calls.length, g = W * 0.006, land = W >= H;
@@ -250,7 +251,7 @@ function render() {
   for (i = 0; i < c.length; i++) { var y = hhmm(now()); if (c[i].textContent !== y) c[i].textContent = y; }
 }
 
-// ---------- Звук: у вызова, счёта и заказа — свой; повторяется, пока кто-нибудь не нажмёт «Иду»
+// ---------- Звук: у вызова, счёта и заказа — свой; повторяется (как часто — в настройке табло), пока кто-нибудь не нажмёт «Иду»
 var ac = null, rung = {}, rangAt = 0;
 function audio() {
   try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') { var p = ac.resume(); if (p && p.then) p.then(tapHint, function () {}); } } catch (e) { /* звука нет */ }
@@ -281,8 +282,7 @@ function sounds() {
   if (!wait.length) return;
   var pickKind = function (l) { return RANK.filter(function (k) { return l.some(function (c) { return c.kind === k; }); })[0]; };
   if (fresh.length) { ring(pickKind(fresh)); return; }
-  var young = wait.some(function (c) { return now() - c.at < 5 * 60e3; });
-  if (Date.now() - rangAt > (young ? 10000 : 30000)) ring(pickKind(wait));
+  if (Date.now() - rangAt >= (st.board.every || 60) * 1000) ring(pickKind(wait));
 }
 
 // ---------- Связь с сервером

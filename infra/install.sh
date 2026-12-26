@@ -1,117 +1,225 @@
 #!/bin/bash
-# Установка и обновление сервера JET MEDIA на Ubuntu. Три режима:
+# Установка и обновление сервера JET MEDIA на Ubuntu. Режимы:
 #   Тестовая версия (test.jetmedia.dev) — свежий код, своя база (копия рабочей); рабочую не трогает:
 #     curl -fsSL https://raw.githubusercontent.com/ph001player1-lab/JetMediaRestaurant/claude/brave-ride-0arxnd/infra/install.sh | sudo TEST=1 bash
 #     (с COPY=1 — заново скопировать базу с рабочей; первый запуск копирует сам)
 #   Выкатить на рабочую ровно ту версию, что проверили на тестовой (пауза несколько секунд):
 #     curl -fsSL https://raw.githubusercontent.com/ph001player1-lab/JetMediaRestaurant/claude/brave-ride-0arxnd/infra/install.sh | sudo RELEASE=1 bash
-#   Как раньше — рабочая сразу на свежий код (первая установка; сброс пароля — с RESET_ADMIN=1):
-#     curl -fsSL https://raw.githubusercontent.com/ph001player1-lab/JetMediaRestaurant/claude/brave-ride-0arxnd/infra/install.sh | sudo bash
+#   Вернуть на рабочую прошлую версию (заказы и настройки остаются):
+#     curl -fsSL https://raw.githubusercontent.com/ph001player1-lab/JetMediaRestaurant/claude/brave-ride-0arxnd/infra/install.sh | sudo ROLLBACK=1 bash
+#   Сбросить пароль суперадмина на первый (код не меняется):
+#     curl -fsSL https://raw.githubusercontent.com/ph001player1-lab/JetMediaRestaurant/claude/brave-ride-0arxnd/infra/install.sh | sudo RESET_ADMIN=1 bash
+#   Первая установка — без параметров.
+#
+# Перед каждой заменой рабочей версии — копия базы в /opt/jetmedia-backups (последние 10). После запуска проверяем, что
+# сервер отвечает; не отвечает — сами возвращаем прошлую версию.
+#
+# Всё внутри main(): скрипт приходит по каналу (curl | bash), и команды docker, читающие ввод, съедали его хвост.
 set -e
 BRANCH=claude/brave-ride-0arxnd
 REPO=https://github.com/ph001player1-lab/JetMediaRestaurant
 DIR=/opt/jetmedia          # рабочая версия
 TDIR=/opt/jetmedia-test    # тестовая версия
-PROD="docker compose -p infra -f $DIR/infra/docker-compose.yml"
-TESTC="docker compose -p jetmedia-test -f $TDIR/infra/docker-compose.test.yml"
+BDIR=/opt/jetmedia-backups # копии базы перед выкаткой и номер прошлой версии
+URL=https://raw.githubusercontent.com/ph001player1-lab/JetMediaRestaurant/$BRANCH/infra/install.sh
+WAIT=45                    # сколько секунд ждём, пока новая версия ответит
 
-command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
-command -v git >/dev/null || apt-get install -y git
+prod() { docker compose -p infra -f "$DIR/infra/docker-compose.yml" "$@" </dev/null; }
+testc() { docker compose -p jetmedia-test -f "$TDIR/infra/docker-compose.test.yml" "$@" </dev/null; }
+stop() { echo; echo "ОСТАНОВЛЕНО: $*"; exit 1; }
 
 # Код нужной версии в папке (папка — только для запуска, своих правок в ней нет)
-checkout() {
+fetch() {
   if [ -d "$1/.git" ]; then git -C "$1" fetch -q origin "$BRANCH"; else git clone -q -b "$BRANCH" "$REPO" "$1"; fi
-  git -C "$1" reset -q --hard "$2"
 }
+checkout() { git -C "$1" reset -q --hard "$2"; version "$1"; }
 # Номер версии для портала: дата изменения и его код, например 2026.11.02-7afa695
 version() {
   echo "$(git -C "$1" log -1 --format=%cd --date=format:%Y.%m.%d)-$(git -C "$1" rev-parse --short HEAD)" > "$1/server/VERSION"
 }
 # Caddy: новые адреса подхватываем без перезапуска; перезапуск — только если иначе не увидит файл
 caddy_update() {
-  if $PROD exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | cmp -s - "$DIR/infra/Caddyfile"; then
-    $PROD exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
+  if prod exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | cmp -s - "$DIR/infra/Caddyfile"; then
+    prod exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1 || true
   else
-    $PROD up -d --no-deps --force-recreate caddy
+    prod up -d --no-deps --force-recreate caddy
   fi
 }
+# Сервер ответил и это нужная версия? healthy <prod|testc> <контейнер> <папка с кодом>
+healthy() {
+  local want i got
+  want=$(cat "$3/server/VERSION")
+  for i in $(seq "$WAIT"); do
+    got=$("$1" exec -T "$2" wget -qO- -T 3 http://127.0.0.1:3000/api/version 2>/dev/null || true)
+    case "$got" in *"\"$want\""*) return 0 ;; esac
+    sleep 1
+  done
+  return 1
+}
+# Копия базы рабочей версии: файл проверяем (читается целиком), сжимаем; доступ только у root. Храним последние 10
+backup_db() {
+  mkdir -p "$BDIR"; chmod 700 "$BDIR"
+  local try
+  for try in 1 2 3 4 5; do
+    if docker run --rm -v infra_data:/from:ro -v "$BDIR":/to node:22-alpine node -e '
+      const fs = require("fs"), b = fs.readFileSync("/from/db.json"); JSON.parse(b);
+      fs.writeFileSync("/to/" + process.argv[1] + ".tmp", require("zlib").gzipSync(b), { mode: 0o600 });
+      fs.renameSync("/to/" + process.argv[1] + ".tmp", "/to/" + process.argv[1]);' "$1" </dev/null; then
+      ls -1t "$BDIR"/db-*.json.gz 2>/dev/null | tail -n +11 | while read -r f; do rm -f "$f"; done
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+# Запустить на рабочей версию из папки $DIR. Копия базы — дважды: до остановки (проверяем, что вообще получается)
+# и сразу после неё, когда сервер всё дописал. Простой — несколько секунд
+restart_prod() {
+  local file
+  file="db-$(TZ=Asia/Bangkok date +%Y.%m.%d-%H%M%S)-before-$(cat "$DIR/server/VERSION").json.gz"
+  if [ "$1" = keep ]; then
+    backup_db "$file" || return 2
+    prod stop api
+    backup_db "$file" || echo "Повторная копия не получилась — осталась снятая минуту назад."
+    echo "Копия базы: $BDIR/$file"
+  fi
+  prod up -d --no-deps --force-recreate api
+}
 
-# ---------- Тестовая версия
-if [ "$TEST" = 1 ]; then
-  [ -d "$DIR/.git" ] || { echo "Сначала установите рабочую версию (команда без TEST=1)"; exit 1; }
+test_version() {
+  [ -d "$DIR/.git" ] || stop "сначала установите рабочую версию (команда без TEST=1)"
+  fetch "$TDIR"
   checkout "$TDIR" "origin/$BRANCH"
-  version "$TDIR"
   cp "$DIR/infra/.env" "$TDIR/infra/.env"
   # адрес test.jetmedia.dev → тестовая копия; файл переписываем на месте, Caddy перечитывает его без остановки
   cat "$TDIR/infra/Caddyfile" > "$DIR/infra/Caddyfile"
   if [ "$COPY" = 1 ] || ! docker volume inspect jetmedia-test_data >/dev/null 2>&1; then
-    docker volume inspect infra_data >/dev/null 2>&1 || { echo "Не найдена база рабочей версии (том infra_data)"; exit 1; }
-    $TESTC down 2>/dev/null || true
+    docker volume inspect infra_data >/dev/null 2>&1 || stop "не найдена база рабочей версии (том infra_data)"
+    testc down 2>/dev/null || true
     docker volume create jetmedia-test_data >/dev/null
     # копия базы; если рабочая как раз записывала файл — повторяем, пока копия не прочитается целиком
     for try in 1 2 3 4 5; do
       if docker run --rm -v infra_data:/from:ro -v jetmedia-test_data:/to node:22-alpine sh -c \
-        'rm -rf /to/* && cp -a /from/. /to/ && rm -f /to/reset-admin && node -e "JSON.parse(require(\"fs\").readFileSync(\"/to/db.json\"))"'; then
+        'rm -rf /to/* && cp -a /from/. /to/ && rm -f /to/reset-admin && node -e "JSON.parse(require(\"fs\").readFileSync(\"/to/db.json\"))"' </dev/null; then
         echo "База тестовой версии скопирована с рабочей."; break
       fi
-      [ "$try" = 5 ] && { echo "Не удалось скопировать базу — запустите ещё раз"; exit 1; }
+      [ "$try" = 5 ] && stop "не удалось скопировать базу — запустите ещё раз"
       sleep 2
     done
   fi
-  $TESTC up -d --force-recreate
+  testc up -d --force-recreate
   caddy_update
+  echo "Проверяем, что тестовая отвечает…"
+  if ! healthy testc api-test "$TDIR"; then
+    testc logs --tail 30 api-test || true
+    stop "тестовая версия не запустилась, причина выше. Рабочая работает как раньше. Пришлите снимок этого окна"
+  fi
   echo
-  echo "Тестовая версия $(cat "$TDIR/server/VERSION") запущена: https://test.jetmedia.dev"
+  echo "Тестовая версия $(cat "$TDIR/server/VERSION") работает: https://test.jetmedia.dev"
   echo "Приложение официанта (тест): https://test.jetmedia.dev/staff/   Вход — те же логины и PIN, что в рабочей."
-  echo "Выкатить её на рабочую: curl -fsSL https://raw.githubusercontent.com/ph001player1-lab/JetMediaRestaurant/$BRANCH/infra/install.sh | sudo RELEASE=1 bash"
-  exit 0
-fi
+  echo "Выкатить её на рабочую: curl -fsSL $URL | sudo RELEASE=1 bash"
+}
 
-# ---------- Рабочая версия: проверенная на тестовой (RELEASE=1) или свежий код (как раньше)
-if [ "$RELEASE" = 1 ]; then
-  [ -d "$TDIR/.git" ] || { echo "Тестовая версия не установлена — выкатывать нечего"; exit 1; }
-  TARGET=$(git -C "$TDIR" rev-parse HEAD)
-else
-  TARGET="origin/$BRANCH"
-fi
-FIRST=0
-[ -d "$DIR/.git" ] || FIRST=1
-checkout "$DIR" "$TARGET"
-version "$DIR"
+# Заменить рабочую версию на $1; не ответила — вернуть прошлую
+deploy() {
+  local prev
+  prev=$(git -C "$DIR" rev-parse HEAD)
+  checkout "$DIR" "$1"
+  local rc=0
+  restart_prod keep || rc=$?
+  if [ "$rc" = 2 ]; then
+    checkout "$DIR" "$prev"
+    stop "не получилось снять копию базы (место на диске?). Рабочая версия не менялась и работает"
+  fi
+  echo "Проверяем, что рабочая отвечает…"
+  if [ "$rc" = 0 ] && healthy prod api "$DIR"; then
+    # прошлую версию помним для ROLLBACK=1; повторный запуск той же версии её не затирает
+    [ "$prev" = "$(git -C "$DIR" rev-parse HEAD)" ] || echo "$prev" > "$BDIR/prev-version"
+    return 0
+  fi
+  echo
+  echo "Новая версия $(cat "$DIR/server/VERSION") не отвечает. Последние строки её журнала:"
+  prod logs --tail 30 api || true
+  if [ "$prev" = "$(git -C "$DIR" rev-parse HEAD)" ]; then stop "сервер не отвечает, а прошлой версии нет. Пришлите снимок этого окна"; fi
+  checkout "$DIR" "$prev"
+  echo "Возвращаем прошлую версию $(cat "$DIR/server/VERSION")…"
+  restart_prod || true
+  if healthy prod api "$DIR"; then stop "выкатка не удалась, на рабочей снова прошлая версия $(cat "$DIR/server/VERSION") — рестораны работают. Пришлите снимок этого окна"; fi
+  stop "не запустилась и прошлая версия. Пришлите снимок этого окна. Копии базы — в $BDIR"
+}
 
-cd "$DIR/infra"
-grep -q ADMIN_PASSWORD .env 2>/dev/null || echo "ADMIN_PASSWORD=$(openssl rand -hex 6)" >> .env
-grep -q DEVICE_KEY .env || echo "DEVICE_KEY=$(openssl rand -hex 8)" >> .env
-if [ "$FIRST" = 1 ]; then
-  $PROD up -d
-else
-  # перезапускаем только сервер: он доводит начатые запросы и сохраняет базу; Caddy — только если изменился его файл
-  $PROD up -d --no-deps --force-recreate api
-  caddy_update
-  $PROD up -d
-fi
+main() {
+  command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
+  command -v git >/dev/null || apt-get install -y git </dev/null
 
-# Тестовая — на ту же версию, что рабочая (с RELEASE=1 она и так та же; база тестовой не меняется)
-if [ -d "$TDIR/.git" ] && [ "$(git -C "$TDIR" rev-parse HEAD)" != "$(git -C "$DIR" rev-parse HEAD)" ]; then
-  checkout "$TDIR" "$(git -C "$DIR" rev-parse HEAD)"
-  version "$TDIR"
-  cp "$DIR/infra/.env" "$TDIR/infra/.env"
-  $TESTC up -d --force-recreate
-  echo "Тестовая обновлена до той же версии $(cat "$TDIR/server/VERSION")."
-fi
+  # ---------- Тестовая версия
+  if [ "$TEST" = 1 ]; then test_version; return; fi
 
-# Сброс пароля суперадмина на первый: curl … install.sh | sudo RESET_ADMIN=1 bash
-if [ "$RESET_ADMIN" = 1 ]; then
-  sleep 3
-  $PROD exec -T api touch /data/reset-admin
-  $PROD restart api
-  echo "Пароль суперадмина сброшен на первый (ниже)."
-fi
+  # ---------- Сброс пароля суперадмина: код не меняем, только перезапуск
+  if [ "$RESET_ADMIN" = 1 ]; then
+    [ -d "$DIR/.git" ] || stop "рабочая версия не установлена"
+    prod exec -T api touch /data/reset-admin
+    prod restart api
+    healthy prod api "$DIR" || stop "сервер не ответил после перезапуска. Пришлите снимок этого окна"
+    echo
+    echo "Пароль суперадмина сброшен на первый: $(grep '^ADMIN_PASSWORD=' "$DIR/infra/.env" | cut -d= -f2)"
+    echo "Вход: https://app.jetmedia.dev, логин admin. Сразу смените пароль в портале."
+    return
+  fi
 
-echo
-echo "Готово. Рабочая версия $(cat "$DIR/server/VERSION"). Портал: https://app.jetmedia.dev"
-[ -f "$TDIR/server/VERSION" ] && echo "Тестовая версия $(cat "$TDIR/server/VERSION"): https://test.jetmedia.dev"
-echo "Вход: почта суперадмина$(grep -q '^SUPERADMIN_EMAIL=.' .env && echo " $(grep '^SUPERADMIN_EMAIL=' .env | cut -d= -f2)") (или admin)   Первый пароль: $(grep ADMIN_PASSWORD .env | cut -d= -f2)"
-echo "Если пароль меняли в портале и забыли — сброс: curl -fsSL https://raw.githubusercontent.com/ph001player1-lab/JetMediaRestaurant/$BRANCH/infra/install.sh | sudo RESET_ADMIN=1 bash"
-echo "Ключ регистрации устройств (для provision.cmd): $(grep DEVICE_KEY .env | cut -d= -f2)"
-echo "Приложение персонала: https://app.jetmedia.dev/staff/"
+  # ---------- Рабочая версия: проверенная на тестовой (RELEASE=1), прошлая (ROLLBACK=1) или первая установка
+  local first=0 target
+  [ -d "$DIR/.git" ] || first=1
+  if [ "$ROLLBACK" = 1 ]; then
+    target=$(cat "$BDIR/prev-version" 2>/dev/null || true)
+    [ "$first" = 0 ] && [ -n "$target" ] || stop "прошлая версия не записана: она появляется после первой выкатки этим установщиком"
+    git -C "$DIR" cat-file -e "$target^{commit}" 2>/dev/null || stop "прошлая версия $target не найдена"
+  elif [ "$RELEASE" = 1 ]; then
+    [ -d "$TDIR/.git" ] || stop "тестовая версия не установлена — выкатывать нечего"
+    target=$(git -C "$TDIR" rev-parse HEAD)
+    if [ "$FORCE" != 1 ]; then
+      WAIT=10 healthy testc api-test "$TDIR" || stop "тестовая версия сейчас не отвечает, на рабочую её не выкатываем. Сначала запустите выкатку на тест"
+    fi
+    fetch "$DIR"
+  else
+    fetch "$DIR"
+    target="origin/$BRANCH"
+  fi
+
+  if [ "$first" = 1 ]; then
+    checkout "$DIR" "$target"
+    cd "$DIR/infra"
+    grep -q ADMIN_PASSWORD .env 2>/dev/null || echo "ADMIN_PASSWORD=$(openssl rand -hex 6)" >> .env
+    grep -q DEVICE_KEY .env || echo "DEVICE_KEY=$(openssl rand -hex 8)" >> .env
+    chmod 600 .env
+    prod up -d
+    healthy prod api "$DIR" || { prod logs --tail 30 api; stop "сервер не запустился, причина выше"; }
+  else
+    deploy "$target"
+    caddy_update
+    prod up -d
+  fi
+
+  # Тестовая — на ту же версию, что рабочая (с RELEASE=1 она и так та же). После возврата назад тестовую не трогаем
+  if [ "$ROLLBACK" != 1 ] && [ -d "$TDIR/.git" ] && [ "$(git -C "$TDIR" rev-parse HEAD)" != "$(git -C "$DIR" rev-parse HEAD)" ]; then
+    fetch "$TDIR"
+    checkout "$TDIR" "$(git -C "$DIR" rev-parse HEAD)"
+    cp "$DIR/infra/.env" "$TDIR/infra/.env"
+    testc up -d --force-recreate
+    echo "Тестовая обновлена до той же версии $(cat "$TDIR/server/VERSION")."
+  fi
+
+  echo
+  echo "Готово. Рабочая версия $(cat "$DIR/server/VERSION") отвечает. Портал: https://app.jetmedia.dev"
+  [ -f "$TDIR/server/VERSION" ] && echo "Тестовая версия $(cat "$TDIR/server/VERSION"): https://test.jetmedia.dev"
+  # пароль и ключ показываем только при первой установке: снимки этого окна пересылают
+  if [ "$first" = 1 ]; then
+    echo "Вход: admin   Первый пароль: $(grep '^ADMIN_PASSWORD=' "$DIR/infra/.env" | cut -d= -f2) — смените его в портале"
+  else
+    echo "Если новая версия не понравится — вернуть прошлую: curl -fsSL $URL | sudo ROLLBACK=1 bash"
+  fi
+  echo "Ключ регистрации устройств (device-key.txt): портал → «Администраторы»"
+  echo "Приложение персонала: https://app.jetmedia.dev/staff/"
+}
+
+main "$@"; exit
