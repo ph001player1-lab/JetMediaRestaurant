@@ -230,7 +230,23 @@ public class MainActivity extends Activity {
         if (hasFocus) {
             hideBars();
             lockTask();
+        } else {
+            // поверх стола открылось системное окно — скорее всего, меню питания
+            handler.postDelayed(() -> { if (resumed && !hasWindowFocus() && screenOn()) powerMenu(); }, 400);
         }
+    }
+
+    // Кнопку питания держат: Android уже показал меню питания, но через 8–10 секунд погасит планшет без предупреждения.
+    // Успеваем сказать серверу — тогда выключение долгим нажатием он не примет за поломку. Если планшет никто
+    // не выключил (меню закрыли, это было другое окно), отметка ни на что не влияет
+    private long menuSaidAt;
+
+    private void powerMenu() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (menuSaidAt != 0 && now - menuSaidAt < 5000) return;
+        menuSaidAt = now;
+        int level = batteryLevel();
+        new Thread(() -> sayBye("menu", level)).start();
     }
 
     @Override
@@ -291,6 +307,13 @@ public class MainActivity extends Activity {
         IntentFilter sf = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         sf.addAction(Intent.ACTION_SCREEN_ON);
         listen(screen, sf);
+
+        listen(new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                if ("globalactions".equals(i.getStringExtra("reason"))) powerMenu();
+            }
+        }, new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));
 
         // Android сам говорит, что точка не приняла пароль, — отличаем «сменили пароль» от «роутер перезагружается»
         listen(new BroadcastReceiver() {
@@ -1441,13 +1464,13 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    // Обрыв — на счёт сети: «o» — все её обрывы, «w» — только по вине Wi-Fi (роутер не ответил). Сервер ответил ошибкой
-    // или роутер и интернет в порядке, а не отвечает только наш сервер — сеть ни при чём, не считаем
+    // Обрыв — на счёт сети: «o» — все её обрывы, «w» — только по вине Wi-Fi (роутер не ответил). Проверка идёт уже после
+    // сбоя, поэтому короткое зависание Wi-Fi выглядит как «роутер и интернет отвечают» — тоже считаем, но в «o»
+    // (сеть меняем с 4-го раза за полчаса). Сервер ответил ошибкой — сеть ни при чём, не считаем
     private void recordOutage(String ssid, long at) {
         try {
             if (ssid == null || ssid.isEmpty() || outageProbe == null) return;
             boolean gw = outageProbe.optBoolean("gw", false);
-            if (gw && Boolean.TRUE.equals(outageProbe.opt("net"))) return;
             for (String key : gw ? new String[] { "o" } : new String[] { "o", "w" }) {
                 JSONArray o = statOf(ssid).optJSONArray(key), day = new JSONArray();
                 for (int i = 0; o != null && i < o.length(); i++) if (o.getLong(i) > at - 24 * 3_600_000L) day.put(o.getLong(i));

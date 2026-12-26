@@ -853,7 +853,7 @@ function diagDevices(b, q, req) {
         id: d.id, name: deviceName(d), restaurant: db.restaurants[d.restaurantId]?.name || '', table: d.table || '', role: d.role || '',
         online: now - (d.lastSeen || 0) < ONLINE_MS, lastSeen: d.lastSeen || 0, firstSeen: d.firstSeen || 0, pageSeen: d.pageSeen || 0,
         pinFromAdmin: db.servicePin ? pin === db.servicePin.hash.slice(0, 8) : null, // PIN сервисного меню — из админки (сам PIN не показываем)
-        offlineAlert: d.offlineAlert || 0, quiet: d.quiet || 0, offAt: d.offAt || 0, offReason: d.offReason || '', onAt: d.onAt || 0, bootAt: d.bootAt || 0,
+        offlineAlert: d.offlineAlert || 0, quiet: d.quiet || 0, lost: d.lost || '', menuAt: d.menuAt || 0, offAt: d.offAt || 0, offReason: d.offReason || '', onAt: d.onAt || 0, bootAt: d.bootAt || 0,
         ip: d.ip || '', telemetry, outages: d.outages || [], netlog: d.netlog || [], events: d.events || [], scan: d.scan || null, upd: d.upd || null,
         pageFix: d.pageFix || null, keyOk: !DEVICE_KEY || d.keyV === KEY_V, noKey: d.noKey || 0,
       };
@@ -897,7 +897,7 @@ const diagRest = (x) => (x ? Object.values(db.restaurants).find((r) => r.id === 
 function diagEvents(b, q, req) {
   diagAuth(req);
   const days = Math.min(31, Math.max(1, Number(q.days) || 7)), to = Date.now(), rest = diagRest(q.r);
-  const kinds = new Set(q.k ? String(q.k).split(',').map((x) => x.trim()).filter(Boolean) : ['dev_offline', 'dev_outage', 'dev_crash', 'dev_off', 'dev_on']);
+  const kinds = new Set(q.k ? String(q.k).split(',').map((x) => x.trim()).filter(Boolean) : ['dev_offline', 'dev_lost', 'dev_outage', 'dev_crash', 'dev_off', 'dev_on']);
   const any = kinds.has('*');
   return events.read(to - days * 864e5, to, rest ? new Set([rest.id]) : null).filter((e) => any || kinds.has(e.k))
     .slice(-Math.min(20000, Number(q.limit) || 5000))
@@ -1052,10 +1052,11 @@ function devicePoll(b, q, req) {
   if (d.offlineAlert) {
     // тихо пропал (выключили кнопкой, вне часов работы) — тихо и вернулся; пропал вместе со всем рестораном — одним сообщением
     if (d.group && !d.quiet) (recovered[d.restaurantId] ??= { at: Date.now(), list: [] }).list.push(Date.now() - d.lastSeen);
-    else if (!d.quiet) tgAlert(`🟢 ${deviceName(d)}: снова на связи (не было ${fmtDur(Date.now() - d.lastSeen)})${outage ? `\n${outage.why}` : ''}`);
+    else if (d.lost === 'one') tgAlert(`🟢 ${deviceName(d)}: снова на связи (не было ${fmtDur(Date.now() - d.lastSeen)})${outage ? `\n${outage.why}` : ''}`);
     d.offlineAlert = 0;
     d.quiet = 0;
     d.group = 0;
+    delete d.lost;
   }
   // экран погашен (агент 0.1.16+): планшет спит — считаем выключенным, даже если изредка выходит на связь
   const screenOff = b.telemetry?.screen === false;
@@ -1224,6 +1225,9 @@ function deviceBye(b) {
   const d = db.devices[b.id];
   if (!d) throw fail(404, 'unknown device');
   if (DEVICE_KEY && b.key !== DEVICE_KEY) throw fail(403, 'bad device key');
+  // Кнопку питания держат — открылось меню питания (агент 0.1.22+). Ещё не выключен: отметим, и если он тут же пропадёт,
+  // будем знать, что его выключили долгим нажатием, а не сломался
+  if (b.reason === 'menu') { d.menuAt = Date.now(); return {}; }
   const battery = b.reason === 'battery';
   d.offAt = Date.now();
   d.offReason = battery ? 'battery' : b.reason === 'screen' ? 'screen' : 'shutdown';
@@ -1494,6 +1498,8 @@ setInterval(() => {
   for (const [rid, x] of Object.entries(recovered)) {
     if (Date.now() - x.at < 90_000) continue;
     delete recovered[rid];
+    // вернулись на другой день — об этом уже скажет «☀️ проснулся»
+    if (hoursOf(db.restaurants[rid]) && median(x.list) > 4 * 3600_000) continue;
     tgAlert(`🟢 ${db.restaurants[rid]?.name || 'Ресторан'}: снова на связи планшетов — ${x.list.length} (не было ${fmtDur(median(x.list))})`);
   }
 }, 30_000).unref();
@@ -1531,6 +1537,11 @@ function pageWatch(now = Date.now()) {
       logEvent(d.restaurantId, 'page_stuck', { dev: d.id, ms: now - d.pageSeen });
       save();
       continue;
+    }
+    if (f.alerted && !f.mgr && now - f.since >= LOST_MS) { // сами не справились — пусть перезагрузит человек
+      f.mgr = now;
+      tellManagers(db.restaurants[d.restaurantId], [d], now);
+      save();
     }
     if (f.alerted || now - Math.max(f.at, last) < PAGE_RETRY_MS) continue;
     if (f.tries < 2) {
@@ -1685,42 +1696,108 @@ setInterval(() => {
   if (Object.keys(byR).length) save();
 }, 60_000).unref();
 
-// Раз в минуту: устройства, пропавшие больше чем на 3 минуты, — одним сообщением
-setInterval(() => {
-  const now = Date.now();
-  const lost = Object.values(db.devices).filter((d) => d.lastSeen && !d.offlineAlert && now - d.lastSeen > OFFLINE_ALERT_MS);
-  if (!lost.length) return;
-  const loud = [];
-  for (const d of lost) {
-    d.offlineAlert = now;
-    // выключили кнопкой (агент сообщил) или пропал вне часов работы ресторана — без Telegram
+// ---------- Планшет пропал: поломка или его выключили? Персонал часто гасит планшеты долгим нажатием на кнопку питания —
+// тогда планшет не успевает сказать «выключаюсь», и закрытие ресторана выглядит как обрыв. Поэтому пропажу отмечаем через
+// 5 минут, а решаем, писать ли, через 15 (за 2 часа до обычного закрытия и позже — через 30), глядя на соседей:
+//  • вечером пропали хотя бы двое подряд или уже молчит половина зала — ресторан закрывается: молчим;
+//  • днём пропали трое и больше — одно сообщение про ресторан (интернет, свет или планшеты убирают со столов),
+//    пока они не вернутся, о следующих отдельно не пишем;
+//  • пропали один-два, остальные работают — похоже на поломку: пишем в Telegram и менеджерам на смене.
+const LOST_MS = 15 * 60_000, LOST_LATE_MS = 30 * 60_000, LOST_NEAR_MS = 20 * 60_000;
+const isOff = (d) => !!(d.offAt && d.offAt >= (d.lastSeen || 0) - 1000) || d.telemetry?.screen === false;
+// долгое нажатие: на экране открылось меню питания (агент 0.1.22+ сообщает), и в ту же минуту планшет пропал
+const heldOff = (d) => !!d.menuAt && Math.abs((d.lastSeen || 0) - d.menuAt) < 60_000;
+// Рабочий день, к которому относится ts: когда начался (за час до открытия) и близко ли обычное закрытие.
+// Закрываются то раньше, то позже: берём «за 2 часа до обычного» или второе по раннему закрытие за неделю — что раньше
+function workDay(r, ts) {
+  const h = hoursOf(r);
+  if (!h) return { from: ts - 12 * 3600_000, late: false };
+  const rel = (m) => ((m - h.from + 60 + 1440) % 1440) - 60, now = rel(bkkMin(ts));
+  const len = ((h.to - h.from + 1440) % 1440) || 1440;
+  const ends = h.src === 'auto' ? detected(r.id).days.filter((x) => x.close).map((x) => rel(parseHm(x.close))).sort((a, b) => a - b) : [];
+  return { from: ts - (now + 60) * 60_000, late: now >= Math.min(len - 120, ends.length >= 3 ? ends[1] - 30 : Infinity) };
+}
+function lostWatch(now = Date.now()) {
+  const all = Object.values(db.devices), single = {};
+  let dirty = false;
+  for (const d of all) {
+    if (!d.lastSeen || d.offlineAlert || now - d.lastSeen <= OFFLINE_ALERT_MS) continue;
     const r = db.restaurants[d.restaurantId];
-    d.quiet = (d.offAt && d.offAt >= d.lastSeen - 1000) || d.telemetry?.screen === false || (r && !isWorking(r, d.lastSeen)) ? 1 : 0;
-    if (d.restaurantId) logEvent(d.restaurantId, 'dev_offline', { dev: d.id, ...(d.quiet ? { quiet: d.offAt ? 'off' : 'hours' } : {}) });
-    if (!d.quiet) loud.push(d);
+    // выключили кнопкой (агент сообщил) или пропал вне часов работы ресторана — без сообщений
+    const why = isOff(d) ? 'off' : heldOff(d) ? 'menu' : r && !isWorking(r, d.lastSeen) ? 'hours' : '';
+    d.offlineAlert = now;
+    d.quiet = why ? 1 : 0;
+    d.lost = why || 'wait';
+    if (d.restaurantId) logEvent(d.restaurantId, 'dev_offline', { dev: d.id, ...(why ? { quiet: why } : {}) });
+    dirty = true;
   }
-  save();
-  if (!loud.length) return;
-  const line = (d) => {
-    const t = d.telemetry || {};
-    const low = t.battery <= 5 && !t.charging ? ', вероятно, сел аккумулятор' : '';
-    return `• ${deviceName(d)} — с ${clock(d.lastSeen)} (${fmtDur(now - d.lastSeen)}), заряд ${t.battery ?? '?'}%${low}`;
-  };
-  // пропали все или почти все планшеты ресторана (3 и больше) — одно сообщение про ресторан
-  const groups = [], single = [];
-  for (const rid of new Set(loud.map((d) => d.restaurantId || ''))) {
-    const list = loud.filter((d) => (d.restaurantId || '') === rid);
-    const active = rid ? Object.values(db.devices).filter((x) => x.restaurantId === rid && now - (x.lastSeen || 0) < 12 * 3600_000) : [];
-    const down = active.filter((x) => now - x.lastSeen > OFFLINE_ALERT_MS && !x.quiet);
-    if (rid && list.length >= 3 && down.length >= Math.ceil(active.length * 0.8)) {
-      for (const d of list) d.group = now;
-      groups.push(`🔴 ${db.restaurants[rid]?.name || 'Ресторан удалён'}: без связи ${down.length} из ${active.length} планшетов с ${clock(Math.min(...list.map((d) => d.lastSeen)))}`
-        + ' — похоже, пропал интернет или электричество, или планшеты выключили не кнопкой');
-    } else single.push(...list);
+  for (const d of all) {
+    if (d.lost !== 'wait') continue;
+    const r = db.restaurants[d.restaurantId], at = d.lastSeen, { from, late } = workDay(r, at);
+    if (now - at < (late ? LOST_LATE_MS : LOST_MS)) continue;
+    // планшеты ресторана, которые сегодня работали, и те из них, что сейчас молчат (чем бы их ни выключили)
+    const mates = r ? all.filter((x) => x.restaurantId === r.id && (x.lastSeen || 0) >= from) : [d];
+    const gone = mates.filter((x) => now - x.lastSeen > OFFLINE_ALERT_MS || isOff(x));
+    const near = gone.filter((x) => Math.abs((x.offAt || x.lastSeen) - at) <= LOST_NEAR_MS);
+    const note = (x, how) => { x.lost = how; if (x.restaurantId) logEvent(x.restaurantId, 'dev_lost', { dev: x.id, how }); };
+    dirty = true;
+    if (late && (near.length >= 2 || (mates.length > 1 && gone.length >= mates.length / 2))) {
+      for (const x of new Set([d, ...near])) if (x.lost === 'wait') { x.quiet = 1; note(x, 'close'); }
+    } else if (gone.length >= 3 || (mates.length === 2 && gone.length === 2)) {
+      const told = gone.find((x) => x.group);
+      for (const x of gone) if (x.lost === 'wait') { x.group = told?.group || now; note(x, 'group'); }
+      if (told) continue;
+      const names = gone.map((x) => placeName(x) || x.id).sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+      const since = clock(Math.min(...gone.map((x) => x.offAt || x.lastSeen)));
+      tgAlert(gone.length >= mates.length * 0.8
+        ? `🔴 ${r.name}: без связи ${gone.length} из ${mates.length} планшетов с ${since} — пропал интернет или свет, либо ресторан закрылся раньше обычного`
+        : `🟠 ${r.name}: сегодня уже не отвечают ${gone.length} из ${mates.length} планшетов: ${names.join(', ')} (первый — с ${since}). Похоже, их выключили или убрали со столов; если нет — проверьте роутер и питание. Пока они не вернутся, о следующих отдельно не пишу`);
+    } else {
+      note(d, 'one');
+      (single[d.restaurantId || ''] ??= []).push(d);
+    }
   }
-  if (groups.length) tgAlert(groups.join('\n'));
-  if (single.length) tgAlert('🔴 Нет связи с устройствами:\n' + single.map(line).join('\n'));
-}, 60_000);
+  for (const [rid, list] of Object.entries(single)) {
+    const r = db.restaurants[rid], told = r ? tellManagers(r, list, now) : null;
+    const line = (d) => {
+      const t = d.telemetry || {};
+      return `• ${deviceName(d)} — с ${clock(d.lastSeen)} (${fmtDur(now - d.lastSeen)}), заряд ${t.battery ?? '?'}%${lowBat(d) ? ', вероятно, сел аккумулятор' : ''}`;
+    };
+    tgAlert('🔴 Нет связи с устройствами:\n' + list.map(line).join('\n') + (told ? `\n${told}` : ''));
+  }
+  if (dirty) save();
+}
+setInterval(() => lostWatch(), 60_000).unref();
+
+// Менеджерам на смене: «Стол 3: планшет не отвечает 15 мин — зажмите кнопку питания…». Один раз на случай, без повторов
+// и не чаще раза в день на планшет; только в часы работы; выключается в ЛК → «Устройства».
+// Возвращает строку для Telegram: кому отправили. С тестовой версии не пишем: планшеты к ней не подключаются
+const lowBat = (d) => d.telemetry?.battery <= 5 && !d.telemetry.charging;
+function tellManagers(r, list, now = Date.now()) {
+  if (INSTANCE === 'test' || r.lostPush === false || !isWorking(r, now, 0)) return '';
+  const devs = list.filter((d) => placed(d) && d.mgrDay !== thDay(now)), names = new Set();
+  if (!devs.length) return '';
+  for (const s of Object.values(db.sessions)) {
+    const m = s.restaurantId === r.id && s.onShift && s.subs.length && (r.staff || []).find((x) => x.id === s.staffId);
+    if (!m || m.role !== 'manager') continue;
+    names.add(m.name);
+    const L = PUSH_TEXT[s.lang] || PUSH_TEXT.en;
+    for (const d of devs) {
+      const place = d.role === 'entrance' ? L.entrance : d.role === 'board' ? L.board : tableLabel(d.table, L.table);
+      const mins = Math.round((now - (d.pageFix ? d.pageFix.since : d.lastSeen)) / 60_000);
+      const data = { title: place, body: `📵 ${(lowBat(d) ? L.tabLow : L.tabLost).replace('{m}', mins)}`, group: `tablet-${d.id}`, tag: `tablet-${d.id}-${now}` };
+      for (const sub of s.subs) {
+        const ack = pushAckId(s, d.id, 'tablet');
+        sendPush(sub, { ...data, ack }, db.vapid).then((res) => {
+          pushRecord(s, sub, res, { kind: 'tablet', table: d.table || place, ack });
+          if (!res.ok) deafSet(s, 'gone');
+        });
+      }
+    }
+  }
+  if (names.size) for (const d of devs) d.mgrDay = thDay(now);
+  return names.size ? `Менеджеру на смене отправлено: ${[...names].join(', ')}` : 'Менеджера на смене с уведомлениями нет — сообщите в ресторан сами';
+}
 
 const tgPublic = () => ({ kinds: TG_KINDS.map(([k, n]) => ({ k, n })),
   bots: db.tgBots.map((x) => ({ id: x.id, name: x.name, bot: x.bot, connected: !!x.token, chats: x.chats || [], kinds: x.kinds || [] })) });
@@ -2394,10 +2471,10 @@ function editItems(r, x, list) {
 // ---------- Персонал: вход по коду ресторана + личному PIN, уведомления через Web Push
 
 const PUSH_TEXT = {
-  en: { takenBy: 'handled by {n}', handled: 'no longer needed', atTable: 'the waiter is at the table', guestCancel: 'cancelled by the guest', kitchenDone: 'Order sent to the kitchen', kitchen: 'Send the order to the kitchen', kitchenLate: 'Order confirmed {m} min ago — tap “✓ Order sent to the kitchen”', waits: 'waiting {m} min', check: '✅ You are on shift — notifications work', lost: 'not delivered to {n}', table: 'Table', waiter: 'Waiter call', bill: 'Bill requested', order: 'New order', again: 'Reminder', guest: 'Guest', ready: 'Order is ready', wholeTable: 'whole table', test: 'Test: notifications work' },
-  th: { takenBy: 'รับแล้ว: {n}', handled: 'ไม่ต้องดำเนินการแล้ว', atTable: 'พนักงานอยู่ที่โต๊ะแล้ว', guestCancel: 'แขกยกเลิกแล้ว', kitchenDone: 'ส่งออร์เดอร์เข้าครัวแล้ว', kitchen: 'ส่งออร์เดอร์เข้าครัว', kitchenLate: 'ยืนยันออร์เดอร์แล้ว {m} นาทีก่อน — กด “✓ ส่งออร์เดอร์เข้าครัวแล้ว”', waits: 'รอ {m} นาที', check: '✅ คุณเข้ากะแล้ว — การแจ้งเตือนใช้งานได้', lost: 'ส่งไม่ถึง {n}', table: 'โต๊ะ', waiter: 'เรียกพนักงาน', bill: 'ขอเช็คบิล', order: 'ออร์เดอร์ใหม่', again: 'เตือนอีกครั้ง', guest: 'แขก', ready: 'อาหารพร้อมเสิร์ฟ', wholeTable: 'ทั้งโต๊ะ', test: 'ทดสอบ: การแจ้งเตือนใช้งานได้' },
-  ru: { takenBy: 'принято: {n}', handled: 'уже не нужно', atTable: 'официант у стола', guestCancel: 'гость отменил', kitchenDone: 'Заказ отправлен на кухню', kitchen: 'Отправьте заказ на кухню', kitchenLate: 'Заказ подтверждён {m} мин назад — нажмите «✓ Заказ отправлен на кухню»', waits: 'ждёт {m} мин', check: '✅ Вы на смене — уведомления работают', lost: 'не дошло до {n}', table: 'Стол', waiter: 'Вызов официанта', bill: 'Просят счёт', order: 'Новый заказ', again: 'Напоминание', guest: 'Гость', ready: 'Заказ готов', wholeTable: 'весь стол', test: 'Проверка: уведомления приходят' },
-  my: { takenBy: '{n} လက်ခံပြီး', handled: 'မလိုတော့ပါ', atTable: 'စားပွဲထိုး စားပွဲသို့ ရောက်ပြီး', guestCancel: 'ဧည့်သည် ပယ်ဖျက်ပြီး', kitchenDone: 'အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပြီးပါပြီ', kitchen: 'အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပါ', kitchenLate: 'အော်ဒါ အတည်ပြုပြီး {m} မိနစ် ကြာပြီ — “✓ အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပြီး” ကို နှိပ်ပါ', waits: '{m} မိနစ် စောင့်နေသည်', check: '✅ သင် တာဝန်ချိန်ရောက်ပြီ — အသိပေးချက်များ အလုပ်လုပ်သည်', lost: '{n} ထံ မရောက်ပါ', table: 'စားပွဲ', waiter: 'စားပွဲထိုး ခေါ်နေသည်', bill: 'ဘေလ် တောင်းနေသည်', order: 'အော်ဒါ အသစ်', again: 'သတိပေးချက်', guest: 'ဧည့်သည်', ready: 'အော်ဒါ အဆင်သင့် ဖြစ်ပြီ', wholeTable: 'စားပွဲတစ်ခုလုံး', test: 'စမ်းသပ်: အသိပေးချက်များ အလုပ်လုပ်သည်' },
+  en: { entrance: 'Entrance', board: 'Call board', tabLost: 'Tablet has not responded for {m} min. Hold the power button for 10–15 seconds, then turn the tablet on', tabLow: 'Tablet has not responded for {m} min — the battery is probably empty. Put it on charge and turn it on', tabOk: 'The tablet is working again', takenBy: 'handled by {n}', handled: 'no longer needed', atTable: 'the waiter is at the table', guestCancel: 'cancelled by the guest', kitchenDone: 'Order sent to the kitchen', kitchen: 'Send the order to the kitchen', kitchenLate: 'Order confirmed {m} min ago — tap “✓ Order sent to the kitchen”', waits: 'waiting {m} min', check: '✅ You are on shift — notifications work', lost: 'not delivered to {n}', table: 'Table', waiter: 'Waiter call', bill: 'Bill requested', order: 'New order', again: 'Reminder', guest: 'Guest', ready: 'Order is ready', wholeTable: 'whole table', test: 'Test: notifications work' },
+  th: { entrance: 'ทางเข้า', board: 'จอเรียกพนักงาน', tabLost: 'แท็บเล็ตไม่ตอบสนอง {m} นาทีแล้ว กดปุ่มเปิดปิดค้างไว้ 10–15 วินาที แล้วเปิดเครื่องใหม่', tabLow: 'แท็บเล็ตไม่ตอบสนอง {m} นาทีแล้ว — แบตเตอรี่น่าจะหมด กรุณาชาร์จแล้วเปิดเครื่อง', tabOk: 'แท็บเล็ตกลับมาใช้งานได้แล้ว', takenBy: 'รับแล้ว: {n}', handled: 'ไม่ต้องดำเนินการแล้ว', atTable: 'พนักงานอยู่ที่โต๊ะแล้ว', guestCancel: 'แขกยกเลิกแล้ว', kitchenDone: 'ส่งออร์เดอร์เข้าครัวแล้ว', kitchen: 'ส่งออร์เดอร์เข้าครัว', kitchenLate: 'ยืนยันออร์เดอร์แล้ว {m} นาทีก่อน — กด “✓ ส่งออร์เดอร์เข้าครัวแล้ว”', waits: 'รอ {m} นาที', check: '✅ คุณเข้ากะแล้ว — การแจ้งเตือนใช้งานได้', lost: 'ส่งไม่ถึง {n}', table: 'โต๊ะ', waiter: 'เรียกพนักงาน', bill: 'ขอเช็คบิล', order: 'ออร์เดอร์ใหม่', again: 'เตือนอีกครั้ง', guest: 'แขก', ready: 'อาหารพร้อมเสิร์ฟ', wholeTable: 'ทั้งโต๊ะ', test: 'ทดสอบ: การแจ้งเตือนใช้งานได้' },
+  ru: { entrance: 'Вход', board: 'Табло', tabLost: 'Планшет не отвечает {m} мин. Зажмите кнопку питания на 10–15 секунд и включите его снова', tabLow: 'Планшет не отвечает {m} мин — похоже, сел аккумулятор. Поставьте на зарядку и включите', tabOk: 'Планшет снова работает', takenBy: 'принято: {n}', handled: 'уже не нужно', atTable: 'официант у стола', guestCancel: 'гость отменил', kitchenDone: 'Заказ отправлен на кухню', kitchen: 'Отправьте заказ на кухню', kitchenLate: 'Заказ подтверждён {m} мин назад — нажмите «✓ Заказ отправлен на кухню»', waits: 'ждёт {m} мин', check: '✅ Вы на смене — уведомления работают', lost: 'не дошло до {n}', table: 'Стол', waiter: 'Вызов официанта', bill: 'Просят счёт', order: 'Новый заказ', again: 'Напоминание', guest: 'Гость', ready: 'Заказ готов', wholeTable: 'весь стол', test: 'Проверка: уведомления приходят' },
+  my: { entrance: 'ဝင်ပေါက်', board: 'ခေါ်ဆိုမှု ဘုတ်', tabLost: 'တက်ဘလက် {m} မိနစ် မတုံ့ပြန်ပါ။ ပါဝါခလုတ်ကို ၁၀–၁၅ စက္ကန့် ဖိထားပြီး ပြန်ဖွင့်ပါ', tabLow: 'တက်ဘလက် {m} မိနစ် မတုံ့ပြန်ပါ — ဘက်ထရီ ကုန်နေပုံရသည်။ အားသွင်းပြီး ဖွင့်ပါ', tabOk: 'တက်ဘလက် ပြန်အလုပ်လုပ်နေပါပြီ', takenBy: '{n} လက်ခံပြီး', handled: 'မလိုတော့ပါ', atTable: 'စားပွဲထိုး စားပွဲသို့ ရောက်ပြီး', guestCancel: 'ဧည့်သည် ပယ်ဖျက်ပြီး', kitchenDone: 'အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပြီးပါပြီ', kitchen: 'အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပါ', kitchenLate: 'အော်ဒါ အတည်ပြုပြီး {m} မိနစ် ကြာပြီ — “✓ အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပြီး” ကို နှိပ်ပါ', waits: '{m} မိနစ် စောင့်နေသည်', check: '✅ သင် တာဝန်ချိန်ရောက်ပြီ — အသိပေးချက်များ အလုပ်လုပ်သည်', lost: '{n} ထံ မရောက်ပါ', table: 'စားပွဲ', waiter: 'စားပွဲထိုး ခေါ်နေသည်', bill: 'ဘေလ် တောင်းနေသည်', order: 'အော်ဒါ အသစ်', again: 'သတိပေးချက်', guest: 'ဧည့်သည်', ready: 'အော်ဒါ အဆင်သင့် ဖြစ်ပြီ', wholeTable: 'စားပွဲတစ်ခုလုံး', test: 'စမ်းသပ်: အသိပေးချက်များ အလုပ်လုပ်သည်' },
 };
 
 function session(token) {
@@ -2730,6 +2807,10 @@ function staffPushAck(b) {
 // Текст «✓ Вызов официанта — принято: Tin», если то, о чём уведомление, уже не ждёт; иначе пусто
 function pushStale({ s, ref, kind }) {
   if (!ref) return '';
+  if (kind === 'tablet') {
+    const d = db.devices[ref];
+    return d && !d.offlineAlert && !d.pageFix ? `✓ ${(PUSH_TEXT[s.lang] || PUSH_TEXT.en).tabOk}` : '';
+  }
   const c = db.calls.find((y) => y.id === ref), o = c ? null : db.orders.find((y) => y.id === ref);
   if (!c && !o) return '';
   let live, by;
@@ -3321,7 +3402,7 @@ function managerGet(b, q) {
       floor: floorOf(r), menuCats: r.menuCats || {},
       menu: r.menu || [], promos: r.promos || [], blockedAds: r.blockedAds || [], staffArchive: r.staffArchive || [],
       menuRules: r.menuRules || [], upsell: upsellCfg(r), upsellSmart: upsellView(r), upsellTest: r.upsellTest?.until > Date.now() ? r.upsellTest : null,
-      menuSource: publicSource(r.menuSource), menuIssues: menuIssues(r), timers: timersOf(r),
+      menuSource: publicSource(r.menuSource), menuIssues: menuIssues(r), timers: timersOf(r), lostPush: r.lostPush !== false,
       display: { ...DISPLAY, ...r.display },
       avatar: { ...AVATAR, ...r.avatar },
       customTags: r.customTags || [], tagRules: r.tagRules || DEFAULT_RULES,
@@ -3339,7 +3420,7 @@ function managerGet(b, q) {
   };
 }
 
-const SECTIONS = { menuRules: 'массовые правила меню', upsell: 'подсказки к заказу', testVisit: 'пометка тестового визита', staffArchive: 'уволенные', staff: 'персонал', menu: 'меню', promos: 'акции', blockedAds: 'блокировка рекламы', menuSource: 'источник меню', customTags: 'особые пожелания', tagRules: 'правила отметок', display: 'показ и дизайн', avatar: 'ИИ-персонаж', tables: 'столы', flow: 'заказы и кухня', timers: 'сроки сбросов' };
+const SECTIONS = { menuRules: 'массовые правила меню', upsell: 'подсказки к заказу', testVisit: 'пометка тестового визита', staffArchive: 'уволенные', staff: 'персонал', menu: 'меню', promos: 'акции', blockedAds: 'блокировка рекламы', menuSource: 'источник меню', customTags: 'особые пожелания', tagRules: 'правила отметок', display: 'показ и дизайн', avatar: 'ИИ-персонаж', tables: 'столы', flow: 'заказы и кухня', timers: 'сроки сбросов', lostPush: 'сообщения о планшетах' };
 function managerSave(b) {
   const { r, member } = managerSession(b.token);
   // Страница ЛК открыта с данными другого ресторана (вышли и вошли другим кодом без перезагрузки) — не сохраняем,
@@ -3365,6 +3446,7 @@ function managerSave(b) {
   if (Array.isArray(b.promos) || Array.isArray(b.menu) || Array.isArray(b.menuRules)) syncPromoItems(r);
   // «реклама после каждых N слайдов» задаёт админка — из ЛК не меняется
   if (b.timers) r.timers = cleanTimers(b.timers);
+  if (typeof b.lostPush === 'boolean') r.lostPush = b.lostPush; // менеджеру — о планшете, который не отвечает
   if (b.floor) r.floor = cleanFloor(b.floor, r);
   // разделы меню в новом виде: своя иконка и группа (Кухня / Бар / Сладкое / сверху) — вместо подобранных сами
   if (b.menuCats && typeof b.menuCats === 'object') {
