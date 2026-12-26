@@ -2115,12 +2115,12 @@ function placeDevice(d, rid, role, table) {
 // Настройки табло: вид (digits — цифры, map — схема, both — цифра и схема), что показывать, звук, как стоит экран;
 // tunes — мелодия вызова, счёта и заказа (звучат в vendor/setup.js), every — как часто повторять звук (с), alarm — через сколько минут ожидания мигать сильнее (0 — никогда),
 // rot — на сколько градусов повернуть схему зала (табло может висеть на любой стене)
-const BOARD_DEF = { view: 'both', kinds: { call: true, bill: true, order: true }, sound: 'loud', tunes: { call: 'signal', bill: 'signal', order: 'signal' }, every: 60, alarm: 5, dir: 'v', flip: false, rot: 0, lang: '' };
+const BOARD_DEF = { view: 'digits', kinds: { call: true, bill: true, order: true }, sound: 'loud', tunes: { call: 'signal', bill: 'signal', order: 'signal' }, every: 60, alarm: 5, dir: 'v', flip: false, rot: 0, lang: '' };
 const BOARD_TUNES = ['signal', 'door', 'bell', 'beep', 'chime', 'marimba', 'phone', 'siren', 'fanfare'];
 function cleanBoard(b, old = {}) {
   const x = { ...BOARD_DEF, ...old }, one = (v, list, def) => (list.includes(v) ? v : def);
   return {
-    view: one(b.view, ['digits', 'map', 'both'], x.view || 'both'), sound: one(b.sound, ['loud', 'soft', 'off'], x.sound),
+    view: one(b.view, ['digits', 'map', 'both'], x.view || 'digits'), sound: one(b.sound, ['loud', 'soft', 'off'], x.sound),
     // раньше мелодия была одна на всё — у таких табло она остаётся для всех трёх
     tunes: Object.fromEntries(Object.keys(BOARD_DEF.tunes).map((k) => [k, one(b.tunes?.[k], BOARD_TUNES, old?.tunes?.[k] || one(x.tune, BOARD_TUNES, BOARD_DEF.tunes[k]))])),
     every: one(Number(b.every), [20, 30, 60, 120, 300], x.every), alarm: b.alarm === undefined ? x.alarm : one(Number(b.alarm), [0, 2, 3, 5, 10], x.alarm),
@@ -2532,7 +2532,9 @@ function staffLogin(b, q, req) {
 }
 
 // Планшеты столов для схемы зала официанта: не на связи (выключен, сел, нет сети больше 3 минут) — «включить»;
-// заряд 10% и меньше (планшеты сообщают заряд шагами по 10%) и не заряжается — «на зарядку». Несколько планшетов — по худшему
+// заряд 10% и меньше (планшеты сообщают заряд шагами по 10%) и не заряжается — «на зарядку».
+// Планшетов у стола несколько (старый не отвязали, рядом поставили новый) — стол рабочий, если на связи хоть один;
+// все не на связи — по тому, что пропал последним. Стола нет в ответе — планшета у него нет
 function tabletsOf(r, now = Date.now()) {
   const out = {};
   for (const d of Object.values(db.devices)) {
@@ -2540,8 +2542,8 @@ function tabletsOf(r, now = Date.now()) {
     const t = d.telemetry || {}, bat = Number(t.battery);
     const off = now - d.lastSeen > 3 * 60_000 || (d.offAt && d.offAt >= d.lastSeen - 1000) || t.screen === false;
     const x = { off: !!off, since: off ? Math.min(d.lastSeen, d.offAt || d.lastSeen) : 0, bat: Number.isFinite(bat) ? bat : null, chg: !!t.charging };
-    const bad = (y) => (y.off ? 2 : y.bat !== null && y.bat <= 10 && !y.chg ? 1 : 0);
-    if (!out[d.table] || bad(x) > bad(out[d.table])) out[d.table] = x;
+    const low = (y) => y.bat !== null && y.bat <= 10 && !y.chg, was = out[d.table];
+    if (!was || (x.off !== was.off ? was.off : x.off ? x.since > was.since : low(x) && !low(was))) out[d.table] = x;
   }
   return out;
 }
