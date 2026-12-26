@@ -185,6 +185,7 @@
   <p>
     <button onclick="toAll('url')">Страница для всех</button>
     <button onclick="toAll('update')">Обновить агент на всех</button>
+    <button id="noUpd" onclick="cancelUpd()" hidden title="Планшеты, которые ещё не забрали обновление (например, выключены), останутся на своей версии"></button>
     <label id="wifiOpenBox" style="margin-left:12px" title="Если наш сервер не отвечает 3 минуты, планшет ищет другую сохранённую сеть. С галочкой — может подключиться и к чужой открытой сети рядом (кафе, уличный Wi-Fi). Агент 0.1.13 и новее">
       <input type="checkbox" id="wifiOpen" style="width:auto"> при потере связи разрешить чужие открытые Wi-Fi</label>
   </p>
@@ -544,6 +545,9 @@ function fillRestFilter() {
   $('fRest').value = [...$('fRest').options].some((o) => o.value === v) ? v : '';
 }
 function renderDevices() {
+  const wu = devices.filter(updWaits).length;
+  $('noUpd').hidden = !wu;
+  $('noUpd').textContent = `Отменить обновление агента (${wu})`;
   for (const k of ['fRest', 'fStatus', 'fSort']) localStorage[k] = $(k).value;
   const rest = $('fRest').value, status = $('fStatus').value, q = $('fText').value.trim().toLowerCase();
   const cmp = (a, b) => String(a).localeCompare(String(b), 'ru', { numeric: true });
@@ -580,13 +584,15 @@ document.addEventListener('toggle', (e) => {
   if (k) e.target.open ? openLogs.add(k) : openLogs.delete(k);
 }, true);
 // Обновление агента: попытки (сервер повторяет до 5 раз) и итог с причиной
-function updLine(d) {
+const updWaits = (d) => !!d.upd && !d.upd.done; // обновление отправлено, итога ещё нет
+function updLine(d, i) {
   const u = d.upd;
   if (!u) return '';
   if (u.status === 'ok') return Date.now() - u.done < 3600e3 ? `<br><small class="online">✅ ${esc(u.msg)}</small>` : '';
   if (u.status === 'latest') return '';
   if (u.status === 'failed') return `<br><small class="offline" title="${esc(u.msg || '')}">⚠️ не обновился за ${u.tries} попыток${u.msg ? ': ' + esc(u.msg) : ''}</small>`;
-  return `<br><small class="hint">⏳ обновление, попытка ${u.tries} из 5${u.msg ? ' · ' + esc(u.msg) : ''}</small>`;
+  return `<br><small class="hint">⏳ ${d.online || u.msg ? `обновление, попытка ${u.tries} из 5${u.msg ? ' · ' + esc(u.msg) : ''}` : 'агент обновится, когда планшет включат'}</small>
+    <button onclick="send(${i}, 'noupdate')">Отменить обновление</button>`;
 }
 // «Сети рядом»: что видит планшет (по кнопке; агент 0.1.15+)
 function scanBox(d) {
@@ -642,7 +648,7 @@ function deviceRow(d, i) {
           ${d.netlog.map((n) => `<div>${new Date(n.at).toLocaleString()} — ${esc(n.from || '?')} → ${esc(n.to || '?')}: ${esc(n.why)}</div>`).join('')}</details>` : ''}
 </td>
       <td${t.battery <= 15 && !t.charging ? ' class="offline" title="Садится аккумулятор и планшет не заряжается — проверьте зарядку"' : ''}>${t.battery <= 15 && !t.charging ? '🪫 ' : ''}${t.battery ?? '—'}%${t.charging ? ' ⚡' : ''}${t.freeMb >= 0 ? `<br><small class="${t.freeMb < 300 ? 'offline' : 'hint'}" title="Свободная память планшета">💾 ${t.freeMb >= 1024 ? (t.freeMb / 1024).toFixed(1) + ' ГБ' : t.freeMb + ' МБ'}</small>` : ''}</td>
-      <td>${esc(t.version)}${updLine(d)}</td>
+      <td>${esc(t.version)}${updLine(d, i)}</td>
       <td>${verCell(d, i)}</td>
       <td><select onchange="assign(${i}, this.value)">${placeOptions(d)}</select><br><small>${esc(t.url || 'экран статуса')}</small>
         <br><label class="hint" title="Режим просмотра: планшет остаётся в своём ресторане, а показывает выбранный — меню, слайды, персонажа, подсказки. Заказы и вызовы не отправляются, показы и статистика не считаются, официанты ничего не получают">👁 показ:
@@ -832,6 +838,14 @@ async function toAll(type) {
   const cmd = ask(type);
   if (!cmd) return;
   for (const d of devices) await command(d.id, cmd);
+  loadDevices();
+}
+
+// Отменить обновление у всех, кто его ещё не забрал
+async function cancelUpd() {
+  const list = devices.filter(updWaits);
+  if (!list.length || !confirm(`Отменить обновление агента? Планшетов: ${list.length}. Они останутся на своей версии.`)) return;
+  for (const d of list) await command(d.id, { type: 'noupdate' });
   loadDevices();
 }
 

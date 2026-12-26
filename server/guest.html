@@ -92,6 +92,7 @@
     box-shadow: 0 3px 14px rgba(0,0,0,.35); -webkit-animation: cbPulse 1.4s infinite; animation: cbPulse 1.4s infinite; }
   #callBar.go { background: #2e7d32; -webkit-animation: none; animation: none; }
   /* «Официант подошёл» — в той же полосе справа */
+  #callBar { -webkit-user-select: none; user-select: none; touch-action: manipulation; }
   #callBar.cb2 { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; line-height: 1.12; padding: 0 10px 0 16px; }
   #callBar .cbt { -webkit-flex: 1; flex: 1; min-width: 0; max-height: 100%; overflow: hidden; white-space: normal; }
   #callBar button { -webkit-flex: none; flex: none; height: 48px; margin-left: 12px; padding: 0 18px; border: 0; border-radius: 12px; background: #fff; color: #1b7a34; font-size: 21px; font-weight: 800; font-family: inherit; white-space: nowrap; }
@@ -1266,14 +1267,15 @@ function pendingOrders() {
 // Полоса статуса вверху: «Официант вызван», «Вы попросили счёт», «Заказ отправлен»;
 // официант нажал «Иду» — «Официант уже идёт к вам»
 function renderCallBar() {
-  var w = activeCall('waiter'), b = activeCall('bill'), o = pendingOrders();
+  // к новому заказу подошли (отметили на планшете) — полоса своё сделала; состояние заказа видно на кнопке заказа
+  var w = activeCall('waiter'), b = activeCall('bill'), o = pendingOrders().filter(function (x) { return !x.came; });
   // came — подошёл официант, отметили на планшете: «уже идёт» показывать незачем
-  var going = (w && w.status === 'ack') || (b && b.status === 'ack' && !b.came) || o.some(function (x) { return x.ackAt && !x.came; });
+  var going = (w && w.status === 'ack') || (b && b.status === 'ack' && !b.came) || o.some(function (x) { return x.ackAt; });
   var parts = [];
   if (w) parts.push(t('callOn'));
   if (b) parts.push(t('billOn'));
   if (o.length) parts.push(t('orderOn'));
-  var on = parts.length > 0, text = going ? t('comingBar') : parts.join('  ·  '), came = cameType(), armed = !!came && armOn('came');
+  var on = parts.length > 0 && !CAME.busy, text = going ? t('comingBar') : parts.join('  ·  '), came = cameType(), armed = !!came && armOn('came');
   var a = $('aCall');
   if (a) { a.className = 'abtn' + (w ? ' alarm' : '') + (armOn('attract') ? ' armed' : ''); a.textContent = t(armOn('attract') ? 'armBtn' : callLabel(w)); }
   // та же полоса — не трогаем: подбор шрифта меряет страницу, а с большим меню это заметная задержка
@@ -1293,36 +1295,54 @@ function renderCallBar() {
     if (!on || (box.scrollWidth <= box.clientWidth && (!came || box.scrollHeight <= (PHONE ? 44 : 62)))) break;
   }
 }
-// Что можно отметить кнопкой в полосе: «Официант подошёл» (вызов или новый заказ, на который ещё не отозвались) или «Счёт принесли»
+// Что можно отметить кнопкой в полосе: «Официант подошёл» (вызов или новый заказ) или «Счёт принесли» (ждут только счёт)
 function cameType() {
   if (VIEW || PREVIEW || MPREVIEW || !state || isEntrance()) return '';
-  if (activeCall('waiter')) return 'waiter';
-  if (activeCall('bill')) return 'bill';
-  return pendingOrders().some(function (x) { return !x.ackAt; }) ? 'waiter' : '';
+  if (activeCall('waiter') || pendingOrders().some(function (x) { return !x.came; })) return 'waiter';
+  return activeCall('bill') ? 'bill' : '';
 }
-// Официант (или гость) отмечает прямо на планшете, что подошёл, — телефон доставать не нужно. Со второго касания
-function cameTap() {
-  var type = cameType(), c = type ? activeCall(type) : null;
-  if (!type) return;
-  var gap = armTap('came', type === 'bill' ? 'armCameBill' : 'armCame', null);
-  renderCallBar();
-  if (!gap) return;
-  if (c && c.local) { // вызов ещё не ушёл (нет связи) — просто убираем из очереди
-    unqueue(c.q);
+// Официант (или гость) отмечает прямо на планшете, что подошёл, — телефон доставать не нужно. Одно касание — случайность:
+// только просит повторить. Дальше — как угодно быстро: два касания по кнопке или три по самой полосе. Гаснет сразу всё:
+// вызов, счёт и новый заказ
+var CAME = { n: 0, btn: false, at: 0, busy: false, quiet: 0 };
+function cameTap(onBtn) {
+  var type = cameType(), now = Date.now(), hint = type === 'bill' ? 'armCameBill' : 'armCame';
+  if (!type || CAME.busy) return;
+  if (!armOn('came')) { CAME.n = 0; CAME.btn = false; }
+  else if (now - CAME.at < 60) return; // дребезг одного касания
+  CAME.n++; CAME.at = now; CAME.btn = CAME.btn || onBtn;
+  if (CAME.n === 1) { armTap('came', hint, null); renderCallBar(); return; }
+  if (!CAME.btn && CAME.n < 3) return;
+  var gap = armTap('came', hint, null, 0), c = activeCall(type);
+  CAME.quiet = now + 1200;
+  // вызовы, которые ещё не ушли (нет связи), просто убираем из очереди
+  var local = (state.calls || []).filter(function (x) { return x.local; });
+  if (local.length) {
+    local.forEach(function (x) { unqueue(x.q); });
     mergeQueued();
-    toast(t('cameOk'));
-    renderFooter();
-    return;
+    if (!cameType()) { toast(t('cameOk')); renderFooter(); return; }
   }
-  post('/api/guest/came', { type: type, id: c ? c.id : '', how: touchInfo('bar', gap) }).then(function (j) {
-    if (j && j.kept) { toast(t('callSoon')); return; } // только что вызвали — так быстро не подходят
-    if (!j || !j.ids) { toast(t('offline')); return; }
+  var back = function (msg) { CAME.busy = false; CAME.quiet = 0; toast(t(msg)); renderFooter(); };
+  CAME.busy = true;
+  renderCallBar();
+  post('/api/guest/came', { type: type, id: c && !c.local ? c.id : '', how: touchInfo('bar', gap) }).then(function (j) {
+    if (j && j.kept) { back('callSoon'); return; } // только что вызвали — так быстро не подходят
+    if (!j || !j.ids) { back('offline'); return; }
+    CAME.busy = false;
     state.calls = state.calls.filter(function (x) { return j.ids.indexOf(x.id) < 0; });
+    pendingOrders().forEach(function (x) { x.ackAt = x.ackAt || Date.now(); x.came = Date.now(); });
     toast(t('cameOk'));
     renderFooter();
     load();
-  }).catch(function () { toast(t('offline')); });
+  }).catch(function () { back('offline'); });
 }
+// Полоса уже погасла, а по ней ещё стучат: эти касания не должны открыть то, что под ней (номер стола, языки, меню)
+document.addEventListener('click', function (e) {
+  if (Date.now() >= CAME.quiet || e.clientY > 120) return;
+  CAME.quiet = Date.now() + 700;
+  e.stopPropagation();
+  e.preventDefault();
+}, true);
 var callBarSig = '';
 
 // «от ฿120»: самая низкая цена, если бывает дороже
@@ -2493,7 +2513,11 @@ document.addEventListener('click', function (e) {
     else infoArm();
     return;
   }
-  if (e.target.closest('#callBar')) { if (e.target.closest('#cameBtn')) cameTap(); return; }
+  if (e.target.closest('#callBar')) { // кнопка — вместе с краем полосы вокруг неё
+    var cb = $('cameBtn');
+    if (cb) cameTap(e.clientX >= cb.getBoundingClientRect().left - 8);
+    return;
+  }
   if (e.target.closest('.tno') && !PHONE && !PREVIEW) { openInfo(); return; }
   // Форма заявки по рекламе
   if (e.target.closest('#lead')) {
@@ -2664,11 +2688,11 @@ function touchInfo(src, arm) {
 // Возвращает паузу между касаниями (мс) — вызывать; 0 — пока нет
 var ARM = { key: '', at: 0, timer: null };
 function armOn(key) { return ARM.key === key && Date.now() - ARM.at < 10000; }
-function armTap(key, hint, btn) {
+function armTap(key, hint, btn, min) {
   var now = Date.now();
   if (armOn(key)) {
     var gap = now - ARM.at;
-    if (gap < 400) return 0;
+    if (gap < (min === undefined ? 400 : min)) return 0;
     ARM.key = ''; clearTimeout(ARM.timer);
     if (btn) btn.classList.remove('armed');  // кнопку перерисует вызов или отмена
     $('toast').style.display = 'none';

@@ -731,7 +731,7 @@ function auditText(method, p, b) {
   if ((m = p.match(/^\/api\/restaurants\/([^/]+)\/sync$/))) return [b.once ? 'Меню загружено из источника один раз, дальше — вручную' : 'Синхронизация меню', m[1]];
   if ((m = p.match(/^\/api\/restaurants\/([^/]+)\/test-visit$/))) return [`Статистика: ${b.test ? 'помечено тестовым' : 'снова учитывается'} — ${visitLabel(b.label) || 'визит'}`, m[1]];
   if ((m = p.match(/^\/api\/restaurants\/([^/]+)$/))) return [`Ресторан удалён: ${m[1]}`, m[1]];
-  if ((m = p.match(/^\/api\/devices\/([^/]+)\/command$/))) return [`Команда «${b.type}» устройству ${dev(m[1])}`, db.devices[dev(m[1])]?.restaurantId];
+  if ((m = p.match(/^\/api\/devices\/([^/]+)\/command$/))) return [b.type === 'noupdate' ? `Обновление агента отменено: ${dev(m[1])}` : `Команда «${b.type}» устройству ${dev(m[1])}`, db.devices[dev(m[1])]?.restaurantId];
   if ((m = p.match(/^\/api\/devices\/([^/]+)\/wifi$/))) return [`Wi-Fi устройства ${dev(m[1])}: ${(b.list || []).map((n) => n.ssid + (n.primary ? ' (основная)' : '')).join(', ') || 'своих сетей нет'}`, db.devices[dev(m[1])]?.restaurantId];
   if ((m = p.match(/^\/api\/devices\/([^/]+)\/view$/))) return [`Устройство ${dev(m[1])}: ${b.restaurantId ? `показ ресторана «${db.restaurants[b.restaurantId]?.name || ''}» (просмотр)` : 'показ ресторана выключен'}`, db.devices[dev(m[1])]?.restaurantId];
   if ((m = p.match(/^\/api\/devices\/([^/]+)\/assign$/))) return [`Устройство ${dev(m[1])} → ${db.restaurants[b.restaurantId]?.name || 'не привязано'}${b.table ? ` · ${{ board: 'табло', entrance: 'вход' }[b.table] || b.table}` : ''}`, b.restaurantId];
@@ -2346,11 +2346,12 @@ function guestCancelWhy(b) {
 }
 // Со стола три раза за 10 минут вызвали и тут же (быстрее минуты) отменили — играет ребёнок. Следующий вызов гость отменить
 // уже не может: он один дожидается официанта, и телефоны не звонят на каждое касание
-const CANCEL_LOCK_N = 3, CANCEL_LOCK_MS = 10 * 60_000, CAME_FAST_MS = 30_000;
+const CANCEL_LOCK_N = 3, CANCEL_LOCK_MS = 10 * 60_000, CAME_FAST_MS = 10_000;
 function cancelLocked(r, table) {
   const from = Date.now() - CANCEL_LOCK_MS;
-  return db.calls.filter((x) => x.status === 'done' && x.restaurantId === r.id && x.table === table
-    && (x.cancelled ? x.cancelled > from && x.cancelled - x.at < 60_000 : x.came > from && !x.by && x.came - x.at < CAME_FAST_MS)).length >= CANCEL_LOCK_N;
+  // вызов и счёт, погашенные одним разом, — один случай
+  return new Set(db.calls.filter((x) => x.status === 'done' && x.restaurantId === r.id && x.table === table
+    && (x.cancelled ? x.cancelled > from && x.cancelled - x.at < 60_000 : x.came > from && !x.by && x.came - x.at < CAME_FAST_MS)).map((x) => x.cancelled || x.came)).size >= CANCEL_LOCK_N;
 }
 // Открытые вызовы стола для планшета и телефонов гостей
 function guestCalls(r, table) {
@@ -2358,17 +2359,19 @@ function guestCalls(r, table) {
   return list.length && cancelLocked(r, table) ? list.map((c) => ({ ...c, lock: 1 })) : list;
 }
 // «Официант подошёл» — отмечают на планшете у стола, когда официанту неудобно доставать телефон: вызов закрыт, как по
-// «Готово», остальное за столом (счёт, новый заказ) больше не напоминает, но остаётся в приложении. «Счёт принесли» — то же
-// для счёта. Раньше 10 секунд после вызова (а если со стола балуются — раньше 30) не принимаем: так быстро не подходят.
+// «Готово». С планшета гасим сразу всё, что ждёт за столом: вызов, счёт и новый заказ (заказ остаётся в приложении —
+// подтвердить); с телефона гостя — только его вызов или счёт. Раньше 3 секунд после вызова (а если со стола балуются —
+// раньше 10) не принимаем: так быстро не подходят.
 // «Иду» уже нажали — принимаем сразу
 function guestCame(b) {
   const t = guestOf(b);
   if (!t) throw fail(400, 'device is not assigned');
   const now = Date.now(), type = b.type === 'bill' ? 'bill' : 'waiter';
-  const mine = openAt(db.calls, t.r, t.table).filter((c) => c.type === type && c.status !== 'done' && (type === 'waiter' || !b.id || c.id === b.id));
-  const rest = waitingAt(t.r, t.table).filter(([, x]) => !mine.includes(x));
-  const fresh = (mine.length ? mine.filter((c) => c.status === 'new') : rest.map(([, x]) => x)).map((x) => x.at), min = mine.length && cancelLocked(t.r, t.table) ? CAME_FAST_MS : 10_000;
-  if (fresh.length && now - Math.max(...fresh) < min) return { kept: 'soon' };
+  const mine = openAt(db.calls, t.r, t.table).filter((c) => c.status !== 'done' && (!t.phone || (c.type === type && (type === 'waiter' || !b.id || c.id === b.id))));
+  const rest = [...waitingAt(t.r, t.table), ...openAt(db.orders, t.r, t.table).filter((o) => o.status === 'pending' && o.ackAt && !o.came).map((o) => ['order', o])].filter(([, x]) => !mine.includes(x));
+  // сколько уже ждут — по самому первому; кто-то нажал «Иду» — подойти уже могли
+  const wait = mine.length ? mine : rest.map(([, x]) => x), min = mine.length && cancelLocked(t.r, t.table) ? CAME_FAST_MS : 3000;
+  if (wait.length && wait.every((x) => (x.status === 'new' || x.status === 'pending') && !x.ackAt) && now - Math.min(...wait.map((x) => x.at)) < min) return { kept: 'soon' };
   for (const c of mine) {
     logEvent(t.r.id, 'call_came', { id: c.id, table: t.table, dev: t.dev || undefined, type: c.type, done: 1, ...(c.status === 'new' ? { ms: now - c.at } : {}), how: cleanHow(b.how) });
     Object.assign(c, { status: 'done', doneAt: now, came: now });
@@ -2378,7 +2381,7 @@ function guestCame(b) {
       logEvent(t.r.id, 'call_came', { id: x.id, table: t.table, type: x.type, ms: now - x.at });
       x.status = 'ack';
     }
-    Object.assign(x, { ackAt: now, came: now }); // кто подошёл, не знаем — без имени; заказ засчитается тому, кто его подтвердит
+    Object.assign(x, { ackAt: x.ackAt || now, came: now }); // кто подошёл, не знаем — без имени; заказ засчитается тому, кто его подтвердит
   }
   touchTable(t.r, t.table);
   save();
@@ -5259,6 +5262,14 @@ function admin(method, p, b, me, q) {
   if (scope && (!scope.has(d.restaurantId) || (m[2] === 'assign' && b.restaurantId && !scope.has(b.restaurantId)))) throw fail(403, 'Нет доступа');
   if (method === 'DELETE' && !m[2]) { delete db.devices[d.id]; save(); return {}; }
   if (method === 'POST' && m[2] === 'command') {
+    // Обновление, которое планшет ещё не забрал (выключен), можно отменить; уже скачивает — не остановить, но повторять не будем
+    if (b.type === 'noupdate') {
+      const had = d.queue.some((c) => c.type === 'update');
+      d.queue = d.queue.filter((c) => c.type !== 'update');
+      if (d.upd && !d.upd.done) delete d.upd;
+      save();
+      return { cancelled: had };
+    }
     if (!COMMANDS.includes(b.type)) throw fail(400, 'unknown command');
     d.queue.push(b);
     // «Страница» вручную: её и держим; пустая — снова страница стола (если привязан)
