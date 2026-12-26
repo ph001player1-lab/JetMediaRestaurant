@@ -23,12 +23,13 @@ import java.nio.file.Files;
 
 /**
  * Сторож: раз в минуту, в отдельном процессе (:watchdog), проверяет, что киоск на экране и отвечает.
- * Киоск отмечается каждые 15 секунд (файл heartbeat). Отметки нет 45 секунд — приложение упало,
- * зависло или закрыто: сторож завершает его и запускает заново. Три неудачи подряд — сообщает на сервер,
+ * Киоск отмечается каждые 5 секунд (файл heartbeat), пока экран включён. Отметки нет 45 секунд — приложение упало,
+ * зависло или закрыто: сторож завершает его и запускает заново. Живому приложению сначала даёт ещё 10 секунд: пока экран
+ * был погашен, отметок не было, и сразу после включения они выглядят старыми. Три неудачи подряд — сообщает на сервер,
  * сервер пишет администратору в Telegram.
  */
 public class Watchdog extends BroadcastReceiver {
-    private static final long EVERY = 60_000, STALE = 45_000;
+    private static final long EVERY = 60_000, STALE = 45_000, WAKE = 10_000;
 
     static void schedule(Context c, long delay) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
@@ -61,50 +62,72 @@ public class Watchdog extends BroadcastReceiver {
             schedule(c, EVERY);
             return;
         }
-        DevicePolicyManager dpm = c.getSystemService(DevicePolicyManager.class);
-        long now = System.currentTimeMillis();
         SharedPreferences state = c.getSharedPreferences("watchdog", 0);
-        int fails = state.getInt("fails", 0);
-        if (!dpm.isDeviceOwnerApp(c.getPackageName()) || !c.getSystemService(PowerManager.class).isInteractive()
-                || now < read(c, "pause")) return;
-        if (now - read(c, "heartbeat") < STALE) {
-            if (fails > 0) state.edit().putInt("fails", 0).apply();
+        if (!watching(c)) return;
+        long beat = read(c, "heartbeat");
+        if (fresh(beat)) {
+            if (state.getInt("fails", 0) > 0) state.edit().putInt("fails", 0).apply();
             return;
         }
-        boolean killed = false;
-        for (ActivityManager.RunningAppProcessInfo p : c.getSystemService(ActivityManager.class).getRunningAppProcesses()) {
-            if (p.processName.equals(c.getPackageName())) {
-                Process.killProcess(p.pid);
-                killed = true;
+        PendingResult done = goAsync();
+        new Thread(() -> {
+            try {
+                if (beat != 0 && kioskPid(c) != -1) {
+                    SystemClock.sleep(WAKE);
+                    if (!watching(c) || fresh(read(c, "heartbeat"))) return; // проснулось само — не трогаем
+                }
+                restart(c, state, beat);
+            } catch (Exception ignored) {
+                // Android не ответил — проверим через минуту
+            } finally {
+                done.finish();
             }
+        }).start();
+    }
+
+    /** Следим, только пока агент — владелец, экран включён и техник не открыл настройки. */
+    private static boolean watching(Context c) {
+        return c.getSystemService(DevicePolicyManager.class).isDeviceOwnerApp(c.getPackageName())
+                && c.getSystemService(PowerManager.class).isInteractive() && System.currentTimeMillis() >= read(c, "pause");
+    }
+
+    private static boolean fresh(long beat) { return System.currentTimeMillis() - beat < STALE; }
+
+    private static int kioskPid(Context c) {
+        for (ActivityManager.RunningAppProcessInfo p : c.getSystemService(ActivityManager.class).getRunningAppProcesses()) {
+            if (p.processName.equals(c.getPackageName())) return p.pid;
         }
-        if (killed) {
-            note(c, "приложение не отвечало или было закрыто — перезапущено");
+        return -1;
+    }
+
+    private static void restart(Context c, SharedPreferences state, long beat) {
+        int fails = state.getInt("fails", 0), pid = kioskPid(c);
+        if (pid != -1) {
+            Process.killProcess(pid);
+            note(c, "приложение не отвечало или было закрыто — перезапущено"
+                    + (beat == 0 ? "" : " (без отметки " + (System.currentTimeMillis() - beat) / 1000 + " с)"));
             SystemClock.sleep(1000);
         }
         c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         state.edit().putInt("fails", fails + 1).apply();
         if (fails + 1 == 3) report(c, "приложение не запускается: три попытки перезапуска подряд не помогли. "
-                + "Перезагрузите планшет (долгое нажатие кнопки питания → «Перезапуск»).", goAsync());
+                + "Перезагрузите планшет (долгое нажатие кнопки питания → «Перезапуск»).");
     }
 
-    private static void report(Context c, String text, PendingResult done) {
-        new Thread(() -> {
-            try {
-                SharedPreferences prefs = c.getSharedPreferences("jet", 0);
-                HttpURLConnection http = (HttpURLConnection) new URL(MainActivity.server(prefs) + "/api/device/alert").openConnection();
-                http.setConnectTimeout(8000);
-                http.setReadTimeout(8000);
-                http.setDoOutput(true);
-                http.setRequestProperty("Content-Type", "application/json");
-                http.getOutputStream().write(new JSONObject().put("id", MainActivity.deviceId(c, prefs)).put("text", text)
-                        .toString().getBytes(StandardCharsets.UTF_8));
-                http.getResponseCode();
-            } catch (Exception ignored) {
-                // нет сети — сервер всё равно заметит, что устройство пропало, и напишет сам
-            }
-            done.finish();
-        }).start();
+    private static void report(Context c, String text) {
+        try {
+            SharedPreferences prefs = c.getSharedPreferences("jet", 0);
+            HttpURLConnection http = (HttpURLConnection) new URL(MainActivity.server(prefs) + "/api/device/alert").openConnection();
+            http.setConnectTimeout(8000);
+            http.setReadTimeout(8000);
+            http.setDoOutput(true);
+            http.setRequestProperty("Content-Type", "application/json");
+            http.getOutputStream().write(new JSONObject().put("id", MainActivity.deviceId(c, prefs)).put("key", prefs.getString("enroll", ""))
+                    .put("text", text).toString().getBytes(StandardCharsets.UTF_8));
+            http.getResponseCode();
+        } catch (Exception ignored) {
+            // нет сети — сервер всё равно заметит, что устройство пропало, и напишет сам
+        }
     }
 
     private static void write(Context c, String name, String value) {
