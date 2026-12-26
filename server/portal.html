@@ -456,7 +456,16 @@ const api = async (path, method = 'GET', body) => {
 };
 const logout = async () => { await api('/api/admin/logout', 'POST'); location.href = '/login'; };
 
-let devices = [], rests = [], cur = null;
+let devices = [], rests = [], cur = null, curBase = null;
+// Ответ сервера с ошибкой — это не «Сохранено»: показываем причину
+async function saveApi(path, body) {
+  try {
+    const r = await api(path, 'POST', body);
+    if (!r?.error) return r || {};
+    alert(`Не сохранено: ${r.error}`);
+  } catch (e) { if (e.message !== 'read-only') alert('Не сохранено: нет связи с сервером. Нажмите «Сохранить» ещё раз.'); }
+  return null;
+}
 
 document.querySelectorAll('nav button[data-tab]').forEach((b) => (b.onclick = () => {
   document.querySelectorAll('nav button[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
@@ -847,7 +856,8 @@ function hoursInfoHtml(r) {
 }
 
 async function edit(id) {
-  cur = structuredClone(rests.find((r) => r.id === id) || blank());
+  curBase = rests.find((r) => r.id === id) || null; // каким ресторан открыли: сохраняем только то, что изменили
+  cur = structuredClone(curBase || blank());
   cur.staff ??= [];
   $('restSel').value = cur.id || '';
   $('rName').value = cur.name;
@@ -1125,15 +1135,22 @@ async function saveRestaurant(notice) {
     type: $('sType').value, url: $('sUrl').value.trim(), vendor: $('sVendor').value,
     token: $('sToken').value.trim(), lang: $('sLang').value, everyMin: Number($('sEvery').value) || 5, ownTags: $('sOwnTags').checked,
   };
-  const saved = await api('/api/restaurants', 'POST', cur);
+  // отправляем только изменённое; персонал, меню и столы — вместе с тем, какими они были при открытии: менеджер мог
+  // поменять их за это время в ЛК, и сервер перенесёт только вашу разницу
+  const out = { id: cur.id }, differs = (k) => JSON.stringify(cur[k]) !== JSON.stringify(curBase?.[k]);
+  for (const k of Object.keys(cur)) if (!curBase || differs(k)) out[k] = cur[k];
+  if (curBase) out.base = Object.fromEntries(['staff', 'menu', 'promos', 'customTags', 'tables'].filter((k) => out[k] !== undefined && curBase[k] !== undefined).map((k) => [k, curBase[k]]));
+  const saved = await saveApi('/api/restaurants', out);
+  if (!saved) return false;
   await loadRests(saved.id);
   loadDevices();
   if (notice) alert('Сохранено');
+  return true;
 }
 $('saveBtn').onclick = () => saveRestaurant(true);
 
 $('syncBtn').onclick = async () => {
-  await saveRestaurant(false);
+  if (!await saveRestaurant(false)) return;
   $('syncBtn').textContent = 'Синхронизация…';
   await api(`/api/restaurants/${encodeURIComponent(cur.id)}/sync`, 'POST');
   $('syncBtn').textContent = 'Сохранить и синхронизировать';
@@ -1142,7 +1159,7 @@ $('syncBtn').onclick = async () => {
 
 $('onceBtn').onclick = async () => {
   if (!confirm('Загрузить меню из источника один раз? Синхронизация выключится — дальше меню правится вручную (в портале и в ЛК).')) return;
-  await saveRestaurant(false);
+  if (!await saveRestaurant(false)) return;
   $('onceBtn').disabled = true;
   const r = await api(`/api/restaurants/${encodeURIComponent(cur.id)}/sync`, 'POST', { once: true });
   $('onceBtn').disabled = false;
@@ -1860,7 +1877,7 @@ $('ads').onclick = async (e) => {
     return;
   }
   if (pv !== undefined) { const a = ads[pv]; return openPreview(() => adSlide(a)); }
-  if (save !== undefined) { ads[save] = await api('/api/ads', 'POST', ads[save]); renderAds(); alert('Сохранено'); }
+  if (save !== undefined) { const saved = await saveApi('/api/ads', ads[save]); if (saved) { ads[save] = saved; renderAds(); alert('Сохранено'); } }
   if (del !== undefined && confirm('Удалить рекламу?')) {
     if (ads[del].id) await api(`/api/ads/${encodeURIComponent(ads[del].id)}`, 'DELETE');
     loadAds();
@@ -1953,7 +1970,7 @@ $('chars').onclick = async (e) => {
     return new Audio(r.url).play();
   }
   if (vsave) {
-    await api(`/api/characters/${encodeURIComponent(c.id)}/voice`, 'POST', { names: c.voice?.names || {}, eleven: row.querySelector('[data-eleven]').value });
+    if (!await saveApi(`/api/characters/${encodeURIComponent(c.id)}/voice`, { names: c.voice?.names || {}, eleven: row.querySelector('[data-eleven]').value })) return;
     alert('Голос сохранён — планшеты подхватят его в течение 15 секунд');
     return loadChars();
   }

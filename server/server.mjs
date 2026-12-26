@@ -24,6 +24,7 @@ import { analyzeUpsell, networkUpsell, typeOfCat, TYPE_NAMES } from './smart.mjs
 import { countRequest, selfStats, hostStats } from './sysinfo.mjs';
 import { DISTRICTS, DISTRICT_IDS, OUTLINE, cleanGeo, resolveMapLink } from './geo.mjs';
 import { writeZip } from './zip.mjs';
+import { mergeList, mergeNames, mergeObj } from './merge.mjs';
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR || './data';
@@ -262,7 +263,9 @@ function ridOfUrl(u) {
 }
 function countBytes(req, n) {
   if (!(n > 0)) return;
-  const u = new URL(req.url, 'http://local'), cat = (TRAFFIC_CATS.find((c) => c[2].test(u.pathname)) || ['other'])[0];
+  let u;
+  try { u = new URL(req.url, 'http://local'); } catch { return; } // «//» и подобное от сканеров
+  const cat = (TRAFFIC_CATS.find((c) => c[2].test(u.pathname)) || ['other'])[0];
   appBytes.cats[cat] = (appBytes.cats[cat] || 0) + n;
   let rid = ridOfUrl(u);
   if (!rid && req.headers.referer) { try { rid = ridOfUrl(new URL(req.headers.referer)); } catch { /* чужой адрес */ } }
@@ -462,9 +465,25 @@ const tagKeys = (r) => [...DISH_TAGS, ...(r.customTags || []).map((x) => x.key)]
 const lineKey = (i) => `${i.id}|${i.opt || ''}|${(i.mods || []).join(',')}`;
 
 let db = { devices: {}, restaurants: {}, calls: [], orders: [], sessions: {}, vapid: null, ads: [], stats: {}, characters: [] };
-try {
-  db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) };
-} catch {
+// Копии базы: раз в час — свежая (db-hour.json), раз в день — по дню (последние 14). Файл базы не читается (сбой диска,
+// правка руками) — пустой базой его не заменяем: повреждённый откладываем в сторону и поднимаемся с самой свежей копии
+const BACKUPS = path.join(DATA_DIR, 'backups'), BACKUP_DAYS = 14;
+const readDb = (f) => { const j = JSON.parse(fs.readFileSync(f, 'utf8')); if (!j || typeof j !== 'object' || !j.restaurants) throw new Error('not a database'); return j; };
+let dbRestored = null; // поднялись с копии — сообщим в Telegram после запуска
+if (fs.existsSync(DB_FILE)) {
+  try { db = { ...db, ...readDb(DB_FILE) }; } catch (e) {
+    const keep = path.join(DATA_DIR, `db-broken-${Date.now()}.json`);
+    fs.copyFileSync(DB_FILE, keep);
+    const copies = (fs.existsSync(BACKUPS) ? fs.readdirSync(BACKUPS) : []).filter((f) => /^db-.*\.json$/.test(f))
+      .map((f) => ({ f: path.join(BACKUPS, f), at: fs.statSync(path.join(BACKUPS, f)).mtimeMs })).sort((a, b) => b.at - a.at);
+    for (const c of copies) try { db = { ...db, ...readDb(c.f) }; dbRestored = { at: c.at, keep }; break; } catch { /* и эта копия не читается — следующая */ }
+    if (!dbRestored) {
+      console.error(`База ${DB_FILE} не читается (${e.message}), копий нет. Сервер не запущен, файл не тронут; его копия — ${keep}`);
+      process.exit(1);
+    }
+    console.error(`База не читалась (${e.message}) — поднята копия от ${new Date(dbRestored.at).toISOString()}; повреждённый файл — ${keep}`);
+  }
+} else {
   // первая версия сервера хранила только devices.json
   try { db.devices = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'devices.json'), 'utf8')); } catch {}
 }
@@ -478,21 +497,48 @@ db.telegram ??= { token: '', bot: '', chats: [] };
 db.eleven ??= { key: '', model: 'eleven_v3' };
 db.vapid ??= createVapidKeys();
 
-let saveTimer;
+let saveTimer = null, saveDue = 0, saveErrAt = 0;
 function writeDb() {
   clearTimeout(saveTimer);
   saveTimer = null;
   const cutoff = Date.now() - KEEP_MS;
   db.calls = db.calls.filter((x) => !x.closed || x.closed > cutoff);
   db.orders = db.orders.filter((x) => !x.closed || x.closed > cutoff);
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  // сначала во временный файл, потом подмена — при сбое посреди записи база не испортится
-  fs.writeFileSync(`${DB_FILE}.tmp`, JSON.stringify(db));
-  fs.renameSync(`${DB_FILE}.tmp`, DB_FILE);
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    // сначала во временный файл, потом подмена — при сбое посреди записи база не испортится
+    fs.writeFileSync(`${DB_FILE}.tmp`, JSON.stringify(db));
+    fs.renameSync(`${DB_FILE}.tmp`, DB_FILE);
+    backupDb();
+  } catch (e) {
+    // диск переполнен или недоступен: сервер работает дальше из памяти и пробует записать снова
+    console.error('Не удалось записать базу:', e.message);
+    if (Date.now() - saveErrAt > 3600_000) { saveErrAt = Date.now(); tgAlert(`🔴 Сервер не может записать базу на диск: ${e.message}. Работает из памяти — проверьте место на диске`); }
+    save(30_000);
+  }
 }
-function save() {
+// Записать не позже чем через within: следующие вызовы запись не откладывают (раньше откладывали — при частых сигналах
+// планшетов база могла не записаться несколько минут)
+function save(within = 1000) {
+  const due = Date.now() + within;
+  if (saveTimer && saveDue <= due) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(writeDb, 1000);
+  saveDue = due;
+  saveTimer = setTimeout(writeDb, within);
+}
+const saveLazy = () => save(15_000); // «на связи», счётчики показов: не страшно потерять, пишем реже
+let backupAt = 0;
+function backupDb() {
+  if (Date.now() - backupAt < 3600_000) return;
+  backupAt = Date.now();
+  try {
+    fs.mkdirSync(BACKUPS, { recursive: true });
+    const put = (name) => { fs.copyFileSync(DB_FILE, path.join(BACKUPS, `${name}.tmp`)); fs.renameSync(path.join(BACKUPS, `${name}.tmp`), path.join(BACKUPS, name)); };
+    put('db-hour.json');
+    if (!fs.existsSync(path.join(BACKUPS, `db-${day()}.json`))) put(`db-${day()}.json`);
+    const days = fs.readdirSync(BACKUPS).filter((f) => /^db-\d{4}-\d\d-\d\d\.json$/.test(f)).sort();
+    for (const f of days.slice(0, -BACKUP_DAYS)) fs.unlinkSync(path.join(BACKUPS, f));
+  } catch (e) { console.error('Копия базы не записана:', e.message); }
 }
 
 const uid = () => crypto.randomBytes(6).toString('hex');
@@ -878,7 +924,7 @@ function adminsApi(method, p, b, me) {
   delete a.crm;
   const access = role === 'super' ? '' : ` (${ADMIN_SECTIONS.filter(([k]) => perms[k] !== 'none').map(([k, n]) => `${n} — ${PERM_NAME[perms[k]]}`).join(', ') || 'без доступа к разделам'})`;
   audit(me.email, `${was ? 'Админ изменён' : 'Админ добавлен'}: ${email} — ${{ super: 'суперадмин', admin: 'админ' }[role]}${access}`
-    + `${a.restaurants.length ? `, рестораны: ${a.restaurants.map((id) => db.restaurants[id].name).join(', ')}` : ''}${a.disabled ? ', отключён' : ''}${pass ? ', пароль задан' : ''}`);
+    + `${a.restaurants.length ? `, рестораны: ${a.restaurants.map((id) => db.restaurants[id]?.name || id).join(', ')}` : ''}${a.disabled ? ', отключён' : ''}${pass ? ', пароль задан' : ''}`);
   return publicAdmin(a);
 }
 
@@ -1007,7 +1053,7 @@ function devicePoll(b, q, req) {
     d.queue.push({ type: 'url', url: want });
   }
   const commands = d.queue.splice(0);
-  save();
+  if (commands.length) save(); else saveLazy();
   // PIN сервисного меню (если меняли в админке): агент хранит у себя и сверяет введённый.
   // allowOpenWifi — можно ли при потере связи подключаться к чужим открытым сетям (по умолчанию нет)
   const out = { commands, allowOpenWifi: !!db.allowOpenWifi };
@@ -1567,7 +1613,7 @@ setInterval(() => {
     (byR[r.id] ??= []).push(d);
   }
   for (const [rid, list] of Object.entries(byR)) {
-    tgAlert(`🪫 ${db.restaurants[rid].name}: садится аккумулятор, планшет не заряжается — проверьте зарядку:\n`
+    tgAlert(`🪫 ${db.restaurants[rid]?.name || 'Ресторан удалён'}: садится аккумулятор, планшет не заряжается — проверьте зарядку:\n`
       + list.map((d) => `• ${deviceName(d)} — ${d.telemetry.battery}%`).join('\n'));
   }
   if (Object.keys(byR).length) save();
@@ -1602,7 +1648,7 @@ setInterval(() => {
     const down = active.filter((x) => now - x.lastSeen > OFFLINE_ALERT_MS && !x.quiet);
     if (rid && list.length >= 3 && down.length >= Math.ceil(active.length * 0.8)) {
       for (const d of list) d.group = now;
-      groups.push(`🔴 ${db.restaurants[rid].name}: без связи ${down.length} из ${active.length} планшетов с ${clock(Math.min(...list.map((d) => d.lastSeen)))}`
+      groups.push(`🔴 ${db.restaurants[rid]?.name || 'Ресторан удалён'}: без связи ${down.length} из ${active.length} планшетов с ${clock(Math.min(...list.map((d) => d.lastSeen)))}`
         + ' — похоже, пропал интернет или электричество, или планшеты выключили не кнопкой');
     } else single.push(...list);
   }
@@ -1825,7 +1871,7 @@ function guestImpression(b) {
   else if ((r.promos || []).some((p) => p.id === b.id)) bump(`imp|${b.id}|${rid}|${day()}`);
   else if (db.ads.some((a) => a.id === b.id)) for (const key of [`${b.id}|${rid}|${day()}`, `${b.id}|*|${day()}`, `dimp|${b.d}|${day()}`]) bump(key);
   else throw fail(400, 'bad impression');
-  save();
+  saveLazy();
   return {};
 }
 
@@ -1908,7 +1954,7 @@ async function guestState(b, q) {
   const k = flowOf(r).phones && tableKey(r, d.table, true);
   return {
     ...base, mode: 'table', table: d.table, me: { n: 1 }, guests: guestNames(r, d.table), kitchen: flowOf(r).kitchenScreen,
-    calls: openAt(db.calls, r, d.table).filter((c) => c.status !== 'done'),
+    calls: guestCalls(r, d.table),
     orders: openAt(db.orders, r, d.table),
     // QR-код «Заказ с телефона» и сколько телефонов уже подключено
     join: k ? { url: `${PUBLIC_URL}/t/${k.key}`, phones: Object.values(k.s.guests).filter((g) => !g.off).length } : null,
@@ -1931,7 +1977,7 @@ function phoneState(q) {
   return {
     ...rest, ...packed(q, r, { tags: r.customTags || [], slides: [], avatar: null, display, menuCats }),
     me: { n: w.n, name: w.name }, guests: guestNames(r, s.table), kitchen: flowOf(r).kitchenScreen,
-    calls: openAt(db.calls, r, s.table).filter((c) => c.status !== 'done'),
+    calls: guestCalls(r, s.table),
     orders: openAt(db.orders, r, s.table),
   };
 }
@@ -2012,6 +2058,18 @@ function guestCancelWhy(b) {
   save();
   return {};
 }
+// Со стола три раза за 10 минут вызвали и тут же (быстрее минуты) отменили — играет ребёнок. Следующий вызов гость отменить
+// уже не может: он один дожидается официанта, и телефоны не звонят на каждое касание
+const CANCEL_LOCK_N = 3, CANCEL_LOCK_MS = 10 * 60_000;
+function cancelLocked(r, table) {
+  const from = Date.now() - CANCEL_LOCK_MS;
+  return db.calls.filter((x) => x.cancelled > from && x.restaurantId === r.id && x.table === table && x.cancelled - x.at < 60_000).length >= CANCEL_LOCK_N;
+}
+// Открытые вызовы стола для планшета и телефонов гостей
+function guestCalls(r, table) {
+  const list = openAt(db.calls, r, table).filter((c) => c.status !== 'done');
+  return list.length && cancelLocked(r, table) ? list.map((c) => ({ ...c, lock: 1 })) : list;
+}
 // Гость отменил вызов (нажал по ошибке): вызов пропадает у официантов. Случайный вызов за свободным
 // столом — стол снова свободен
 function guestCancel(b) {
@@ -2020,6 +2078,8 @@ function guestCancel(b) {
   const open = openAt(db.calls, t.r, t.table);
   const c = open.find((x) => (b.id ? x.id === b.id : x.type === b.type) && x.status !== 'done');
   if (!c) return {};
+  if (Date.now() - c.at < 2500) return { kept: 'soon' }; // двойное касание — не отмена
+  if (cancelLocked(t.r, t.table)) return { kept: 'lock' };
   Object.assign(c, { status: 'done', doneAt: Date.now(), cancelled: Date.now() });
   logEvent(t.r.id, 'call_cancel', { id: c.id, table: t.table, dev: t.dev || undefined, type: c.type, ms: Date.now() - c.at, how: cleanHow(b.how) });
   touchTable(t.r, t.table);
@@ -2100,6 +2160,29 @@ function buildItems(r, list, guest = false) {
         ...(picked.length ? { mods: picked.map((o) => o.id), ml } : {}),
       };
     });
+}
+
+// Правка заказа официантом: строки, которые уже были, остаются как были (цена на момент заказа, оплата, гость) — даже если
+// блюдо с тех пор скрыли или оно подорожало. Оплаченное не меняется и не убирается. По меню — только новые строки
+const editKey = (i) => `${i.id}|${i.opt || ''}|${[...(i.mods || [])].map(String).sort().join(',')}`;
+function editItems(r, x, list) {
+  const gOf = (i) => Math.round(Number(i.g)) || x.guest || 1, keyOf = (i) => `${editKey(i)}|${gOf(i)}`;
+  const want = new Map();
+  for (const q of (Array.isArray(list) ? list : []).slice(0, 100)) {
+    const n = Math.min(99, Math.max(0, q?.qty | 0));
+    if (!n) continue;
+    const w = want.get(keyOf(q));
+    if (w) w.n += n; else want.set(keyOf(q), { q, n });
+  }
+  const take = (k, max) => { const w = want.get(k), n = Math.min(w?.n || 0, max); if (w) w.n -= n; return n; };
+  for (const i of x.items) if (i.paidAt) take(keyOf(i), i.qty);
+  const out = x.items.map((i) => (i.paidAt ? i : { ...i, qty: take(keyOf(i), i.qty) }));
+  for (const [k, w] of want) {
+    if (!w.n) continue;
+    const own = out.findLast((i) => !i.paidAt && keyOf(i) === k);
+    if (own) own.qty = Math.min(99, own.qty + w.n); else out.push(...buildItems(r, [{ ...w.q, qty: w.n }]));
+  }
+  return out.filter((i) => i.qty > 0);
 }
 
 // ---------- Персонал: вход по коду ресторана + личному PIN, уведомления через Web Push
@@ -2684,13 +2767,15 @@ function staffActionDo(b) {
     // «Иду» по заказу — останавливаем напоминания; правка заказа тоже значит, что официант им занялся
     ackOrder(x);
     if (b.action === 'edit') {
-      const had = new Set(x.items.map((i) => `${i.id}|${i.opt || ''}|${[...(i.mods || [])].sort().join(',')}`));
-      const miss = missingChoice(r, (b.items || []).filter((i) => !had.has(`${i?.id}|${i?.opt || ''}|${[...(i?.mods || [])].map(String).sort().join(',')}`)));
+      if (x.paidAt) throw fail(400, 'Заказ уже оплачен — добавьте новый заказ');
+      const had = new Set(x.items.map(editKey));
+      const miss = missingChoice(r, (b.items || []).filter((i) => i && !had.has(editKey(i))));
       if (miss) throw fail(400, `Не выбран обязательный вариант: ${miss}`);
-      const items = buildItems(r, b.items);
+      const items = editItems(r, x, b.items);
       if (!items.length) throw fail(400, 'empty order');
       const before = kitchenSnap(x);
       Object.assign(x, { items, total: items.reduce((s, i) => s + i.price * i.qty, 0), editedAt: Date.now(), editedBy: member.name });
+      if (items.every((i) => i.paidAt)) Object.assign(x, { paidAt: Date.now(), paidBy: member.name }); // остались только оплаченные
       const diff = snapDiff(r, before, kitchenSnap(x));
       if (diff.add.length || diff.del.length) hist(x, 'edit', member.name, diff);
       // к уже готовому заказу добавили блюда — кухне снова есть что готовить
@@ -2705,6 +2790,12 @@ function staffActionDo(b) {
     const x = (b.kind === 'call' ? db.calls : db.orders).find((y) => y.id === b.id && y.restaurantId === r.id);
     const status = NEXT[b.kind]?.[b.action];
     if (!x || !status) throw fail(400, 'bad action');
+    // Экран официанта отстаёт на несколько секунд: заказ уже подтвердил или отклонил кто-то другой, а вызов снят
+    if (b.kind === 'order' && x.status !== 'pending') {
+      if (x.status === status) return {};
+      throw fail(409, x.status === 'confirmed' ? `Заказ уже подтвердили${x.by ? `: ${x.by}` : ''}. Отменить его — кнопка «Отменить заказ»` : `Заказ уже отклонён${x.by ? `: ${x.by}` : ''}`);
+    }
+    if (b.kind === 'call' && x.status === 'done') return {};
     if (b.kind === 'call' && status === 'ack' && x.status === 'new') logEvent(r.id, 'call_ack', { ...who, id: x.id, table: x.table, type: x.type, ms: Date.now() - x.at });
     if (b.kind === 'call' && status === 'done') {
       if (x.status === 'new') logEvent(r.id, 'call_ack', { ...who, id: x.id, table: x.table, type: x.type, ms: Date.now() - x.at });
@@ -3051,6 +3142,7 @@ function managerSave(b) {
     const foreign = b.staff.find((m) => m.id && !mine.has(m.id) && Object.values(db.restaurants).some((o) => o.id !== r.id && (o.staff || []).some((x) => x.id === m.id)));
     if (foreign) throw fail(409, 'В списке персонала сотрудники другого ресторана — обновите страницу и повторите');
   }
+  mergeSections(b, { staff: r.staff || [], menu: r.menu || [], promos: r.promos || [], menuRules: r.menuRules || [], upsell: upsellCfg(r) });
   const changed = Object.keys(SECTIONS).filter((k) => b[k] !== undefined && k !== 'testVisit').map((k) => SECTIONS[k]);
   if (b.testVisit) audit(`${member.name} (менеджер)`, `Статистика: ${b.testVisit.test ? 'помечено тестовым' : 'снова учитывается'} — ${visitLabel(b.testVisit.label) || 'визит'}`, r.id);
   if (changed.length) audit(`${member.name} (менеджер)`, `ЛК: сохранено — ${changed.join(', ')}`, r.id);
@@ -3676,6 +3768,8 @@ async function syncOnce(r, force) {
       src.lastError = '';
       return;
     }
+    // источник ответил, но блюд в ответе нет (сбой на сайте, сменился ключ) — прежнее меню остаётся
+    if (!items.some((i) => i.extId && Object.values(i.name || {}).some(Boolean))) throw new Error('Источник вернул пустое меню — на планшетах осталось прежнее');
     if (src.fresh) {
       // меню теперь из источника: блюда, добавленные вручную, с планшетов убираем (не удаляем — их видно в ЛК со значком ⦸);
       // строки акций остаются
@@ -4458,6 +4552,17 @@ function setStaff(r, list, fired = {}) {
   r.staff = next;
   for (const [token, s] of Object.entries(db.sessions)) if (s.restaurantId === r.id && !keep.has(s.staffId)) delete db.sessions[token];
 }
+// Портал и ЛК присылают раздел и то, каким он был у них на экране (base): переносим только разницу на то, что есть сейчас,
+// — правки, сделанные за это время другими, не откатываются (merge.mjs). Без base — раздел целиком, как раньше
+function mergeSections(b, live) {
+  if (!b.base || typeof b.base !== 'object') return;
+  for (const [k, v] of Object.entries(live)) {
+    if (b[k] === undefined || b.base[k] === undefined || v === undefined) continue;
+    const now = structuredClone(v);
+    if (Array.isArray(now)) { if (Array.isArray(b[k]) && Array.isArray(b.base[k])) b[k] = mergeList(b.base[k], b[k], now, k === 'customTags' ? 'key' : 'id'); }
+    else if (b[k] && typeof b[k] === 'object') b[k] = mergeObj(b.base[k], b[k], now, true);
+  }
+}
 function setArchive(r, list) {
   for (const x of list || []) { const a = (r.staffArchive || []).find((y) => y.id === x.id); if (a) a.test = !!x.test; }
 }
@@ -4566,15 +4671,19 @@ function admin(method, p, b, me, q) {
     if (scope && !scope.has(b.id)) throw fail(403, 'Нет доступа к этому ресторану');
     const id = b.id || uid();
     const prev = db.restaurants[id] || { staffCode: String(crypto.randomInt(100000, 1000000)) };
+    mergeSections(b, { staff: prev.staff, menu: prev.menu, promos: prev.promos, customTags: prev.customTags });
+    const tableNames = Array.isArray(b.tables) ? b.tables.map(String) : null;
+    const twice = tableNames && tableNames.map(fullTable).find((x, i, l) => l.indexOf(x) !== i);
+    if (twice) throw fail(400, `${tableLabel(twice)} указан дважды — исправьте список столов`);
     db.restaurants[id] = {
       ...prev, id,
-      name: String(b.name || 'Ресторан'),
+      name: String(b.name || prev.name || 'Ресторан'),
       tables: prev.tables || [],
       langs: b.langs || prev.langs || ['en', 'th', 'ru', 'zh'],
       menu: prev.menu || [],
       staff: prev.staff || [],
       promos: Array.isArray(b.promos) ? cleanPromos(b.promos) : prev.promos || [],
-      tariff: b.tariff === 'premium' ? 'premium' : 'standard',
+      tariff: (b.tariff ?? prev.tariff) === 'premium' ? 'premium' : 'standard',
       // где ресторан: район Пхукета, адрес, точка на карте (из ссылки Google Maps)
       district: b.district !== undefined ? (DISTRICT_IDS.has(b.district) ? b.district : '') : prev.district || '',
       address: b.address !== undefined ? String(b.address || '').trim().slice(0, 200) : prev.address || '',
@@ -4601,9 +4710,12 @@ function admin(method, p, b, me, q) {
     if (Array.isArray(b.staffArchive)) setArchive(db.restaurants[id], b.staffArchive);
     // Из портала приходят номера («1-10, B1») — превращаем в полные названия, сохраняя привязки
     const old = prev.tables || [];
-    saveTables(db.restaurants[id], (b.tables || []).map(String).map((raw) => ({
-      from: old.includes(raw) ? raw : old.includes(fullTable(raw)) ? fullTable(raw) : '', to: fullTable(raw),
-    })));
+    if (tableNames || !prev.id) {
+      const names = Array.isArray(b.base?.tables) ? mergeNames(b.base.tables.map((x) => fullTable(String(x))), tableNames.map(fullTable), old) : tableNames || [];
+      saveTables(db.restaurants[id], names.map((raw) => ({
+        from: old.includes(raw) ? raw : old.includes(fullTable(raw)) ? fullTable(raw) : '', to: fullTable(raw),
+      })));
+    }
     save();
     return db.restaurants[id];
   }
@@ -4710,7 +4822,17 @@ function admin(method, p, b, me, q) {
   m = p.match(/^\/api\/restaurants\/([^/]+)$/);
   if (m && method === 'DELETE') {
     if (scope) throw fail(403, 'Нет доступа');
-    delete db.restaurants[m[1]]; save(); return {};
+    delete db.restaurants[m[1]];
+    // его планшеты — снова «без ресторана» (иначе остаются привязанными к тому, чего нет)
+    for (const d of Object.values(db.devices)) {
+      if (d.showRest === m[1]) delete d.showRest;
+      if (d.restaurantId !== m[1]) continue;
+      Object.assign(d, { restaurantId: null, role: 'table', table: null });
+      delete d.urlWant;
+      d.queue.push({ type: 'url', url: '' });
+    }
+    save();
+    return {};
   }
   m = p.match(/^\/api\/restaurants\/([^/]+)\/test-visit$/);
   if (m && method === 'POST' && db.restaurants[m[1]]) {
@@ -5521,7 +5643,8 @@ const server = http.createServer(async (req, res) => {
   const sock = req.socket, w0 = sock?.bytesWritten || 0;
   res.on('finish', () => countBytes(req, (sock?.bytesWritten || 0) - w0));
   try {
-    const url = new URL(req.url, 'http://local');
+    let url;
+    try { url = new URL(req.url, 'http://local'); } catch { return send(res, 400, { error: 'bad request' }); }
     // /staff и /guest без косой черты → на адрес с чертой
     if (req.method === 'GET' && STATIC[url.pathname + '/']) {
       res.writeHead(301, { location: url.pathname + '/' + url.search });
@@ -5640,6 +5763,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.listen(PORT, () => console.log(`JET MEDIA server on :${PORT}`));
+if (dbRestored) tgAlert(`🔴 Файл базы был повреждён — сервер поднялся с копии от ${clock(dbRestored.at)}. Проверьте заказы и правки после этого времени. Повреждённый файл сохранён: ${path.basename(dbRestored.keep)}`);
 
 // Обновление или перезапуск (docker stop): новые запросы не принимаем, начатые доводим до конца,
 // несохранённые изменения пишем на диск сразу — заказы, сделанные за секунду до остановки, не теряются
@@ -5648,5 +5772,13 @@ function shutdown() {
   if (saveTimer) writeDb();
   setTimeout(() => process.exit(0), 1500).unref();
 }
+// Непойманная ошибка: пишем причину в журнал и базу на диск; Docker поднимет сервер заново.
+// Ошибка фоновой задачи (сеть, чужой сервис) сервер не останавливает
+process.on('uncaughtException', (e) => {
+  console.error('Сервер остановлен ошибкой:', e?.stack || e);
+  try { writeDb(); } catch { /* пишем, что успели */ }
+  process.exit(1);
+});
+process.on('unhandledRejection', (e) => console.error('Ошибка фоновой задачи:', e?.stack || e));
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

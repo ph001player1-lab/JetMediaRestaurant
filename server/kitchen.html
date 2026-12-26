@@ -40,12 +40,14 @@
   .ord.ready button { background: #444; font-size: 16px; padding: 10px; }
   h2 { font-size: 18px; color: #a39e93; margin: 22px 4px 8px; }
   .empty { color: #a39e93; font-size: 22px; padding: 40px; text-align: center; }
+  #net { display: none; background: #c62828; color: #fff; font-size: 22px; font-weight: 800; text-align: center; padding: 12px 16px; position: sticky; top: 0; z-index: 3; }
   #err { color: #ff8a65; padding: 40px; font-size: 22px; text-align: center; display: none; }
   /* код блюда из меню ресторана — мелко перед названием */
   code.sku { font: 700 .8em ui-monospace, Menlo, Consolas, monospace; opacity: .7; margin-right: 2px; }
 </style>
 </head>
 <body>
+<div id="net"></div>
 <header><h1 id="title">🍳</h1><span id="langs"></span><button id="sound"></button></header>
 <main><div id="err"></div><div class="grid" id="now"></div><h2 id="readyH" hidden></h2><div class="grid" id="ready"></div></main>
 <script>
@@ -63,10 +65,10 @@ var TAGS = {
   halal: { en: 'Halal', ru: 'Халяль', th: 'ฮาลาล', zh: '清真' }
 };
 var T = {
-  en: { cancelledO: 'Order CANCELLED — do not cook', redoT: 'REMAKE', editedBy: 'Waiter {n} changed the order', added: 'NEW', removed: 'REMOVED', ready: 'Ready', undo: 'Back to cooking', done: 'Done in the last 15 minutes', none: 'No orders to cook', min: 'min', edited: 'Order changed by the waiter', removedO: 'Order deleted (duplicate) — do not cook', gotIt: 'Got it', byWaiter: 'Served — marked by waiter {n}', sound: '🔕 Sound off — tap to turn on', soundOn: '🔔 Sound on — tap to turn off', soundTap: '🔔 Tap anywhere to turn the sound back on', bad: 'The link is not valid. Ask the manager for the kitchen screen link (Manager → Kitchen).', table: 'Table' },
-  ru: { cancelledO: 'Заказ ОТМЕНЁН — не готовить', redoT: 'ПЕРЕДЕЛАТЬ', editedBy: 'Официант {n} изменил заказ', added: 'НОВОЕ', removed: 'УБРАНО', ready: 'Готово', undo: 'Вернуть в работу', done: 'Готово за последние 15 минут', none: 'Заказов в работе нет', min: 'мин', edited: 'Официант изменил заказ', removedO: 'Заказ удалён (дубль) — не готовить', gotIt: 'Понятно', byWaiter: 'Подано — отметил официант {n}', sound: '🔕 Звук выключен — нажмите, чтобы включить', soundOn: '🔔 Звук включён — нажмите, чтобы выключить', soundTap: '🔔 Коснитесь экрана — звук включится', bad: 'Ссылка недействительна. Возьмите ссылку экрана кухни у менеджера (ЛК → «Кухня»).', table: 'Стол' },
-  th: { cancelledO: 'ออร์เดอร์ถูกยกเลิก — ไม่ต้องทำ', redoT: 'ทำใหม่', editedBy: 'พนักงาน {n} แก้ไขออร์เดอร์', added: 'ใหม่', removed: 'ยกเลิก', ready: 'พร้อม', undo: 'กลับไปทำ', done: 'เสร็จใน 15 นาทีที่ผ่านมา', none: 'ไม่มีออร์เดอร์ที่ต้องทำ', min: 'นาที', edited: 'พนักงานแก้ไขออร์เดอร์', removedO: 'ออร์เดอร์ถูกลบ (ซ้ำ) — ไม่ต้องทำ', gotIt: 'รับทราบ', byWaiter: 'เสิร์ฟแล้ว — พนักงาน {n} กด', sound: '🔕 ปิดเสียงอยู่ — แตะเพื่อเปิด', soundOn: '🔔 เปิดเสียงอยู่ — แตะเพื่อปิด', soundTap: '🔔 แตะหน้าจอเพื่อเปิดเสียง', bad: 'ลิงก์ใช้ไม่ได้ ขอลิงก์จอครัวจากผู้จัดการ', table: 'โต๊ะ' },
-  zh: { cancelledO: '订单已取消——不要做', redoT: '重做', editedBy: '服务员 {n} 修改了订单', added: '新增', removed: '取消', ready: '完成', undo: '退回制作', done: '最近15分钟完成', none: '暂无待做订单', min: '分钟', edited: '服务员修改了订单', removedO: '订单已删除（重复）——不要制作', gotIt: '知道了', byWaiter: '已上菜——服务员 {n} 标记', sound: '🔕 声音已关——点击打开', soundOn: '🔔 声音已开——点击关闭', soundTap: '🔔 点击屏幕即可打开声音', bad: '链接无效，请向经理索取厨房屏幕链接', table: '桌' },
+  en: { net: '📡 No connection since {t} — new orders may not appear. Check Wi-Fi', cancelledO: 'Order CANCELLED — do not cook', redoT: 'REMAKE', editedBy: 'Waiter {n} changed the order', added: 'NEW', removed: 'REMOVED', ready: 'Ready', undo: 'Back to cooking', done: 'Done in the last 15 minutes', none: 'No orders to cook', min: 'min', edited: 'Order changed by the waiter', removedO: 'Order deleted (duplicate) — do not cook', gotIt: 'Got it', byWaiter: 'Served — marked by waiter {n}', sound: '🔕 Sound off — tap to turn on', soundOn: '🔔 Sound on — tap to turn off', soundTap: '🔔 Tap anywhere to turn the sound back on', bad: 'The link is not valid. Ask the manager for the kitchen screen link (Manager → Kitchen).', table: 'Table' },
+  ru: { net: '📡 Нет связи с {t} — новые заказы могут не появиться. Проверьте Wi-Fi', cancelledO: 'Заказ ОТМЕНЁН — не готовить', redoT: 'ПЕРЕДЕЛАТЬ', editedBy: 'Официант {n} изменил заказ', added: 'НОВОЕ', removed: 'УБРАНО', ready: 'Готово', undo: 'Вернуть в работу', done: 'Готово за последние 15 минут', none: 'Заказов в работе нет', min: 'мин', edited: 'Официант изменил заказ', removedO: 'Заказ удалён (дубль) — не готовить', gotIt: 'Понятно', byWaiter: 'Подано — отметил официант {n}', sound: '🔕 Звук выключен — нажмите, чтобы включить', soundOn: '🔔 Звук включён — нажмите, чтобы выключить', soundTap: '🔔 Коснитесь экрана — звук включится', bad: 'Ссылка недействительна. Возьмите ссылку экрана кухни у менеджера (ЛК → «Кухня»).', table: 'Стол' },
+  th: { net: '📡 ไม่มีการเชื่อมต่อตั้งแต่ {t} — ออร์เดอร์ใหม่อาจไม่แสดง ตรวจสอบ Wi-Fi', cancelledO: 'ออร์เดอร์ถูกยกเลิก — ไม่ต้องทำ', redoT: 'ทำใหม่', editedBy: 'พนักงาน {n} แก้ไขออร์เดอร์', added: 'ใหม่', removed: 'ยกเลิก', ready: 'พร้อม', undo: 'กลับไปทำ', done: 'เสร็จใน 15 นาทีที่ผ่านมา', none: 'ไม่มีออร์เดอร์ที่ต้องทำ', min: 'นาที', edited: 'พนักงานแก้ไขออร์เดอร์', removedO: 'ออร์เดอร์ถูกลบ (ซ้ำ) — ไม่ต้องทำ', gotIt: 'รับทราบ', byWaiter: 'เสิร์ฟแล้ว — พนักงาน {n} กด', sound: '🔕 ปิดเสียงอยู่ — แตะเพื่อเปิด', soundOn: '🔔 เปิดเสียงอยู่ — แตะเพื่อปิด', soundTap: '🔔 แตะหน้าจอเพื่อเปิดเสียง', bad: 'ลิงก์ใช้ไม่ได้ ขอลิงก์จอครัวจากผู้จัดการ', table: 'โต๊ะ' },
+  zh: { net: '📡 {t} 起断线——新订单可能不会显示，请检查 Wi-Fi', cancelledO: '订单已取消——不要做', redoT: '重做', editedBy: '服务员 {n} 修改了订单', added: '新增', removed: '取消', ready: '完成', undo: '退回制作', done: '最近15分钟完成', none: '暂无待做订单', min: '分钟', edited: '服务员修改了订单', removedO: '订单已删除（重复）——不要制作', gotIt: '知道了', byWaiter: '已上菜——服务员 {n} 标记', sound: '🔕 声音已关——点击打开', soundOn: '🔔 声音已开——点击关闭', soundTap: '🔔 点击屏幕即可打开声音', bad: '链接无效，请向经理索取厨房屏幕链接', table: '桌' },
 };
 var lang = 'en', soundOn = false, known = null, state = null;
 try { lang = localStorage.getItem('jk:lang') || 'en'; } catch (e) {}
@@ -149,8 +151,21 @@ function render() {
   $('ready').innerHTML = done.map(card).join('');
 }
 
+// Нет связи два опроса подряд — красная полоса: повар видит, что список старый
+var fails = 0, okAt = Date.now(), loading = 0;
+function net(ok) {
+  if (ok) { fails = 0; okAt = Date.now(); } else fails++;
+  $('net').style.display = fails >= 2 ? 'block' : 'none';
+  if (fails >= 2) { var d = new Date(okAt); $('net').textContent = t('net').replace('{t}', ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2)); }
+}
 function load() {
+  if (loading && Date.now() - loading < 9000) return; // прошлый опрос ещё идёт
+  var my = loading = Date.now();
+  var slow = setTimeout(function () { if (loading === my) { loading = 0; net(false); } }, 8000);
   fetch('/api/kitchen/state?k=' + encodeURIComponent(K)).then(function (r) { return r.json(); }).then(function (s) {
+    clearTimeout(slow);
+    if (loading === my) loading = 0;
+    net(true);
     if (s.error) { $('err').textContent = t('bad'); $('err').style.display = 'block'; $('now').innerHTML = ''; return; }
     $('err').style.display = 'none';
     var ids = s.orders.filter(function (o) { return !o.readyAt; }).map(function (o) { return o.id + o.editedAt + (o.removed || o.cancelled ? 'x' : '') + (o.redo ? 'r' + o.at : ''); });
@@ -158,7 +173,7 @@ function load() {
     known = ids;
     state = s;
     render();
-  }).catch(function () {});
+  }).catch(function () { clearTimeout(slow); if (loading === my) { loading = 0; net(false); } });
 }
 
 document.addEventListener('click', function (e) {
