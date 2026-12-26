@@ -2005,14 +2005,16 @@ function placeDevice(d, rid, role, table) {
   d.queue = [...(d.queue || []).filter((c) => c.type !== 'url'), { type: 'url', url: rid && placed(d) ? guestUrl(d) : '' }];
 }
 // Настройки табло: вид (digits — цифры, map — схема, both — цифра и схема), что показывать, звук, как стоит экран;
-// tune — мелодия (звучат в vendor/setup.js), every — как часто повторять звук (с), alarm — через сколько минут ожидания мигать сильнее (0 — никогда),
+// tunes — мелодия вызова, счёта и заказа (звучат в vendor/setup.js), every — как часто повторять звук (с), alarm — через сколько минут ожидания мигать сильнее (0 — никогда),
 // rot — на сколько градусов повернуть схему зала (табло может висеть на любой стене)
-const BOARD_DEF = { view: 'both', kinds: { call: true, bill: true, order: true }, sound: 'loud', tune: 'signal', every: 60, alarm: 5, dir: 'v', flip: false, rot: 0, lang: '' };
-const BOARD_TUNES = ['signal', 'door', 'bell', 'beep', 'chime', 'marimba', 'phone', 'siren', 'fanfare'];
+const BOARD_DEF = { view: 'both', kinds: { call: true, bill: true, order: true }, sound: 'loud', tunes: { call: 'signal', bill: 'signal', order: 'signal' }, every: 60, alarm: 5, dir: 'v', flip: false, rot: 0, lang: '' };
+const BOARD_TUNES = ['signal', 'door', 'bell', 'beep', 'chime', 'marimba', 'phone', 'siren', 'fanfare', 'uhoh', 'coin', 'win', 'bird'];
 function cleanBoard(b, old = {}) {
   const x = { ...BOARD_DEF, ...old }, one = (v, list, def) => (list.includes(v) ? v : def);
   return {
-    view: one(b.view, ['digits', 'map', 'both'], x.view || 'both'), sound: one(b.sound, ['loud', 'soft', 'off'], x.sound), tune: one(b.tune, BOARD_TUNES, x.tune),
+    view: one(b.view, ['digits', 'map', 'both'], x.view || 'both'), sound: one(b.sound, ['loud', 'soft', 'off'], x.sound),
+    // раньше мелодия была одна на всё — у таких табло она остаётся для всех трёх
+    tunes: Object.fromEntries(Object.keys(BOARD_DEF.tunes).map((k) => [k, one(b.tunes?.[k], BOARD_TUNES, old?.tunes?.[k] || one(x.tune, BOARD_TUNES, BOARD_DEF.tunes[k]))])),
     every: one(Number(b.every), [20, 30, 60, 120, 300], x.every), alarm: b.alarm === undefined ? x.alarm : one(Number(b.alarm), [0, 2, 3, 5, 10], x.alarm),
     rot: b.rot === undefined ? x.rot : one(Number(b.rot), [0, 90, 180, 270], x.rot), dir: one(b.dir, ['h', 'v'], x.dir), flip: b.flip === undefined ? !!x.flip : !!b.flip, lang: one(b.lang, ['ru', 'en', 'th'], x.lang || 'ru'),
     kinds: Object.fromEntries(Object.keys(BOARD_DEF.kinds).map((k) => [k, b.kinds?.[k] === undefined ? x.kinds[k] !== false : !!b.kinds[k]])),

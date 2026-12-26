@@ -260,7 +260,7 @@ function audio() {
 function tapHint() { var need = st && st.board && st.board.sound !== 'off' && (!ac || ac.state !== 'running'); $('tap').style.display = need ? 'block' : 'none'; if (need) $('tap').textContent = t('tap'); }
 function ring(kind) {
   if (!st || st.board.sound === 'off' || !audio()) return;
-  JetTune.play(ac, st.board.tune, kind, st.board.sound === 'soft');
+  JetTune.play(ac, (st.board.tunes || {})[kind], kind, st.board.sound === 'soft');
   rangAt = Date.now();
 }
 function sounds() {
