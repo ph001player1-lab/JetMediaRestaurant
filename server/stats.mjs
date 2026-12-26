@@ -104,7 +104,8 @@ function finalOrders(ev0) {
 const firstById = (list) => [...list.reduce((m, e) => (m.has(e.id) ? m : m.set(e.id, e)), new Map()).values()];
 
 function reaction(ev) {
-  const callMs = ev.filter((e) => e.k === 'call_ack').map((e) => e.ms);
+  // call_came — «Официант подошёл» нажали на планшете (ms — только если до этого никто не нажал «Иду»)
+  const callMs = ev.filter((e) => e.k === 'call_ack' || (e.k === 'call_came' && e.ms != null)).map((e) => e.ms);
   const orderMs = ev.filter((e) => e.k === 'order_ack').map((e) => e.ms);
   const kitchenMs = ev.filter((e) => e.k === 'order_kitchen').map((e) => e.ms);
   const readyMs = firstById(ev.filter((e) => e.k === 'order_ready')).map((e) => e.ms);
@@ -112,7 +113,7 @@ function reaction(ev) {
   const served = firstById(ev.filter((e) => e.k === 'order_served'));
   const servedMs = served.map((e) => e.ms);
   // отменённый гостем вызов — не «без ответа»
-  const acked = new Set(ev.filter((e) => e.k === 'call_ack' || e.k === 'call_cancel').map((e) => e.id));
+  const acked = new Set(ev.filter((e) => e.k === 'call_ack' || e.k === 'call_cancel' || e.k === 'call_came').map((e) => e.id));
   return {
     callMed: median(callMs), callP90: p90(callMs), orderMed: median(orderMs), orderP90: p90(orderMs),
     kitchenMed: median(kitchenMs), readyMed: median(readyMs), servedMed: median(servedMs), servedP90: p90(servedMs),
@@ -174,7 +175,7 @@ function tableStats(ev) {
     if (e.k === 'open') get(e).opens++;
     if (e.k === 'order') { const x = get(e); x.orders++; x.revenue += e.total || 0; }
     if (e.k === 'call') get(e).calls++;
-    if (e.k === 'call_ack') get(e).callMs.push(e.ms);
+    if (e.k === 'call_ack' || (e.k === 'call_came' && e.ms != null)) get(e).callMs.push(e.ms);
   }
   return Object.values(t).map((x) => ({
     table: x.table, opens: x.opens, orders: x.orders, revenue: x.revenue, avg: x.orders ? Math.round(x.revenue / x.orders) : 0,
@@ -188,7 +189,7 @@ const dishName = (r, all = false) => {
 };
 // Журнал визита: заказы и всё, что с ними делали (кто, когда, что добавили/убрали, переделка, отмена с причиной)
 const LOG_KINDS = new Set(['order', 'order_void', 'order_ack', 'order_edit', 'order_kitchen', 'order_ready', 'order_served', 'order_redo',
-  'order_cancel', 'order_reject', 'order_remove', 'paid', 'close', 'undo', 'call', 'call_ack', 'call_done', 'call_cancel', 'call_why', 'remind', 'forgotten']);
+  'order_cancel', 'order_reject', 'order_remove', 'paid', 'close', 'undo', 'call', 'call_ack', 'call_done', 'call_cancel', 'call_came', 'call_why', 'remind', 'forgotten']);
 // Выбранное в группах меню по «блюдо|выбор» — названия вариантов акций («Наполеон») и цена
 const modsOf = (r) => new Map((r?.menu || []).flatMap((i) => (i.groups || []).flatMap((g) => (g.opts || []).map((o) => [`${i.id}|${o.id}`, o]))));
 // «Акция 1: Десерт» + выбранный вариант → «Акция 1: Десерт · Наполеон» (на всех языках названия)
@@ -203,7 +204,7 @@ function visitLog(events, name, mods) {
   const lines = (list) => (list || []).map(([id, qty, , ms]) => [withMods(name(id), id, String(id).startsWith('promo-') ? ms : null, mods), qty]);
   const out = [];
   for (const e of events) {
-    if (!LOG_KINDS.has(e.k) || out.length >= 150) continue;
+    if (!LOG_KINDS.has(e.k) || out.length >= 150 || (e.k === 'call_came' && !e.done)) continue;
     // напоминания подряд — одной строкой «напоминание ×3»
     const prev = out[out.length - 1];
     if (e.k === 'remind' && prev?.k === 'remind' && prev.kind === e.kind) { prev.n++; continue; }
@@ -237,6 +238,7 @@ function callsOf(events) {
   for (const e of events) {
     if (e.k === 'call' && e.id) calls.set(e.id, { type: e.type === 'bill' ? 'bill' : 'waiter', t: e.t, g: e.guest || 1 });
     else if (e.k === 'call_ack' && calls.has(e.id)) Object.assign(calls.get(e.id), { ack: e.ms ?? 0, by: e.bn || '' });
+    else if (e.k === 'call_came' && calls.has(e.id) && e.ms != null) Object.assign(calls.get(e.id), { ack: e.ms, by: '' });
     else if (e.k === 'call_cancel' && calls.has(e.id) && calls.get(e.id).ack == null) calls.get(e.id).cancel = e.ms ?? 0;
     else if (e.k === 'call_why' && calls.has(e.id)) calls.get(e.id).why = e.why;
   }

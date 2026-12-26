@@ -876,7 +876,7 @@ function pushRefState(x) {
 function diagPush(b, q, req) {
   diagAuth(req);
   const days = Math.min(7, Math.max(1, Number(q.days) || 1)), to = Date.now();
-  const kinds = new Set(['call', 'remind', 'call_ack', 'call_done', 'call_cancel', 'shift']);
+  const kinds = new Set(['call', 'remind', 'call_ack', 'call_done', 'call_cancel', 'call_came', 'shift']);
   return {
     at: to,
     phones: Object.values(db.sessions).filter((s) => s.restaurantId).map((s) => {
@@ -2004,15 +2004,17 @@ function placeDevice(d, rid, role, table) {
   delete d.urlWant; // привязали — страница стола, входа или табло
   d.queue = [...(d.queue || []).filter((c) => c.type !== 'url'), { type: 'url', url: rid && placed(d) ? guestUrl(d) : '' }];
 }
-// Настройки табло: вид (пусто — сам: есть схема зала — цифра и схема, нет — цифры), что показывать, звук, как стоит экран;
-// every — как часто повторять звук (с), alarm — через сколько минут ожидания мигать сильнее (0 — никогда)
-const BOARD_DEF = { view: '', kinds: { call: true, bill: true, order: true }, sound: 'loud', every: 60, alarm: 5, dir: 'h', flip: false, lang: '' };
+// Настройки табло: вид (digits — цифры, map — схема, both — цифра и схема), что показывать, звук, как стоит экран;
+// tune — мелодия (звучат в vendor/setup.js), every — как часто повторять звук (с), alarm — через сколько минут ожидания мигать сильнее (0 — никогда),
+// rot — на сколько градусов повернуть схему зала (табло может висеть на любой стене)
+const BOARD_DEF = { view: 'both', kinds: { call: true, bill: true, order: true }, sound: 'loud', tune: 'signal', every: 60, alarm: 5, dir: 'v', flip: false, rot: 0, lang: '' };
+const BOARD_TUNES = ['signal', 'door', 'bell', 'beep', 'chime', 'marimba', 'phone', 'siren', 'fanfare'];
 function cleanBoard(b, old = {}) {
   const x = { ...BOARD_DEF, ...old }, one = (v, list, def) => (list.includes(v) ? v : def);
   return {
-    view: one(b.view, ['', 'digits', 'map', 'both'], x.view), sound: one(b.sound, ['loud', 'soft', 'off'], x.sound),
+    view: one(b.view, ['digits', 'map', 'both'], x.view || 'both'), sound: one(b.sound, ['loud', 'soft', 'off'], x.sound), tune: one(b.tune, BOARD_TUNES, x.tune),
     every: one(Number(b.every), [20, 30, 60, 120, 300], x.every), alarm: b.alarm === undefined ? x.alarm : one(Number(b.alarm), [0, 2, 3, 5, 10], x.alarm),
-    dir: one(b.dir, ['h', 'v'], x.dir), flip: b.flip === undefined ? !!x.flip : !!b.flip, lang: one(b.lang, ['ru', 'en', 'th'], x.lang || 'ru'),
+    rot: b.rot === undefined ? x.rot : one(Number(b.rot), [0, 90, 180, 270], x.rot), dir: one(b.dir, ['h', 'v'], x.dir), flip: b.flip === undefined ? !!x.flip : !!b.flip, lang: one(b.lang, ['ru', 'en', 'th'], x.lang || 'ru'),
     kinds: Object.fromEntries(Object.keys(BOARD_DEF.kinds).map((k) => [k, b.kinds?.[k] === undefined ? x.kinds[k] !== false : !!b.kinds[k]])),
   };
 }
@@ -2039,13 +2041,20 @@ function boardCalls(r, kinds, now = Date.now()) {
   }
   return [...[...wait.values()].sort((a, b) => a.at - b.at), ...[...going].filter(([t]) => !wait.has(t)).map(([, x]) => x)];
 }
+// Схема для табло: из ЛК, а если столы там ещё не расставлены — сами ставим их рядами по порядку
+function boardZones(r) {
+  const zones = floorOf(r).zones.filter((z) => z.tables.length).map(({ name, tables, decor }) => ({ name, tables, decor })), list = r.tables || [];
+  if (zones.length || !list.length) return zones;
+  const cols = Math.ceil(Math.sqrt(list.length));
+  return [{ name: '', decor: [], tables: list.map((t, i) => ({ t, x: i % cols, y: Math.floor(i / cols), w: 1, h: 1, sh: 'sq' })) }];
+}
 async function boardState(b, q) {
   await pullDevice(q.d);
   const d = db.devices[q.d], r = d && db.restaurants[d.restaurantId], now = Date.now();
   if (!d) return { unassigned: true };
   if (!r || d.role !== 'board' || d.showRest) return { mode: 'guest' }; // это уже не табло — страница стола
   if (q.view !== '1') d.pageSeen = now; // сторож страницы: табло живо (просмотр из портала — не считается)
-  const board = cleanBoard({}, d.board), zones = floorOf(r).zones.filter((z) => z.tables.length).map(({ name, tables, decor }) => ({ name, tables, decor }));
+  const board = cleanBoard({}, d.board), zones = boardZones(r);
   const plan = { zones, extra: (r.tables || []).filter((t) => !zones.some((z) => z.tables.some((x) => x.t === t))) }, pv = verOf(plan);
   return { mode: 'board', now, build: BUILD, instance: INSTANCE, version: VERSION, restaurant: { name: r.name }, board, calls: boardCalls(r, board.kinds, now),
     pv, ...(q.pv === pv ? {} : { plan }) };
@@ -2080,7 +2089,7 @@ function deviceSetup(b) {
   } else {
     return {
       rest: r.name, tables: r.tables || [], table: d.role === 'table' ? d.table : null, role: d.role || 'table', board: cleanBoard({}, d.board),
-      floor: floorOf(r).zones.some((z) => z.tables.length),
+      floor: floorOf(r).zones.some((z) => z.tables.length), zones: boardZones(r),
       taken: [...new Set(Object.values(db.devices).filter((x) => x.id !== d.id && x.restaurantId === r.id && x.role !== 'entrance' && x.table).map((x) => x.table))],
     };
   }
@@ -2164,7 +2173,7 @@ function byRid(list, rid, restaurantId) {
 // Как нажали кнопку вызова (планшет присылает с вызовом и отменой): откуда — заставка, меню, персонаж, блюдо, лист счёта,
 // телефон; касаний за 10 с (с этим), пауза перед касанием (мс), место на экране (% по ширине и высоте), до края экрана (px),
 // сколько держали палец (мс), пауза между первым и вторым касанием на заставке (мс). Для разбора «стол сам вызвал официанта»
-const HOW_SRC = new Set(['attract', 'avatar', 'menu', 'item', 'sheet', 'phone']);
+const HOW_SRC = new Set(['attract', 'avatar', 'menu', 'item', 'sheet', 'bar', 'phone']);
 function cleanHow(h) {
   if (!h || typeof h !== 'object') return undefined;
   const n = (v, max) => (v === null || v === '' || v === undefined || !Number.isFinite(Number(v)) ? undefined : Math.min(max, Math.max(0, Math.round(Number(v)))));
@@ -2227,15 +2236,43 @@ function guestCancelWhy(b) {
 }
 // Со стола три раза за 10 минут вызвали и тут же (быстрее минуты) отменили — играет ребёнок. Следующий вызов гость отменить
 // уже не может: он один дожидается официанта, и телефоны не звонят на каждое касание
-const CANCEL_LOCK_N = 3, CANCEL_LOCK_MS = 10 * 60_000;
+const CANCEL_LOCK_N = 3, CANCEL_LOCK_MS = 10 * 60_000, CAME_FAST_MS = 30_000;
 function cancelLocked(r, table) {
   const from = Date.now() - CANCEL_LOCK_MS;
-  return db.calls.filter((x) => x.cancelled > from && x.restaurantId === r.id && x.table === table && x.cancelled - x.at < 60_000).length >= CANCEL_LOCK_N;
+  return db.calls.filter((x) => x.status === 'done' && x.restaurantId === r.id && x.table === table
+    && (x.cancelled ? x.cancelled > from && x.cancelled - x.at < 60_000 : x.came > from && !x.by && x.came - x.at < CAME_FAST_MS)).length >= CANCEL_LOCK_N;
 }
 // Открытые вызовы стола для планшета и телефонов гостей
 function guestCalls(r, table) {
   const list = openAt(db.calls, r, table).filter((c) => c.status !== 'done');
   return list.length && cancelLocked(r, table) ? list.map((c) => ({ ...c, lock: 1 })) : list;
+}
+// «Официант подошёл» — отмечают на планшете у стола, когда официанту неудобно доставать телефон: вызов закрыт, как по
+// «Готово», остальное за столом (счёт, новый заказ) больше не напоминает, но остаётся в приложении. «Счёт принесли» — то же
+// для счёта. Раньше 10 секунд после вызова (а если со стола балуются — раньше 30) не принимаем: так быстро не подходят.
+// «Иду» уже нажали — принимаем сразу
+function guestCame(b) {
+  const t = guestOf(b);
+  if (!t) throw fail(400, 'device is not assigned');
+  const now = Date.now(), type = b.type === 'bill' ? 'bill' : 'waiter';
+  const mine = openAt(db.calls, t.r, t.table).filter((c) => c.type === type && c.status !== 'done' && (type === 'waiter' || !b.id || c.id === b.id));
+  const rest = waitingAt(t.r, t.table).filter(([, x]) => !mine.includes(x));
+  const fresh = (mine.length ? mine.filter((c) => c.status === 'new') : rest.map(([, x]) => x)).map((x) => x.at), min = mine.length && cancelLocked(t.r, t.table) ? CAME_FAST_MS : 10_000;
+  if (fresh.length && now - Math.max(...fresh) < min) return { kept: 'soon' };
+  for (const c of mine) {
+    logEvent(t.r.id, 'call_came', { id: c.id, table: t.table, dev: t.dev || undefined, type: c.type, done: 1, ...(c.status === 'new' ? { ms: now - c.at } : {}), how: cleanHow(b.how) });
+    Object.assign(c, { status: 'done', doneAt: now, came: now });
+  }
+  for (const [kind, x] of rest) {
+    if (kind === 'call') {
+      logEvent(t.r.id, 'call_came', { id: x.id, table: t.table, type: x.type, ms: now - x.at });
+      x.status = 'ack';
+    }
+    Object.assign(x, { ackAt: now, came: now }); // кто подошёл, не знаем — без имени; заказ засчитается тому, кто его подтвердит
+  }
+  touchTable(t.r, t.table);
+  save();
+  return { ids: mine.map((c) => c.id) };
 }
 // Гость отменил вызов (нажал по ошибке): вызов пропадает у официантов. Случайный вызов за свободным
 // столом — стол снова свободен
@@ -2355,10 +2392,10 @@ function editItems(r, x, list) {
 // ---------- Персонал: вход по коду ресторана + личному PIN, уведомления через Web Push
 
 const PUSH_TEXT = {
-  en: { takenBy: 'handled by {n}', handled: 'no longer needed', guestCancel: 'cancelled by the guest', kitchenDone: 'Order sent to the kitchen', kitchen: 'Send the order to the kitchen', kitchenLate: 'Order confirmed {m} min ago — tap “✓ Order sent to the kitchen”', waits: 'waiting {m} min', check: '✅ You are on shift — notifications work', lost: 'not delivered to {n}', table: 'Table', waiter: 'Waiter call', bill: 'Bill requested', order: 'New order', again: 'Reminder', guest: 'Guest', ready: 'Order is ready', wholeTable: 'whole table', test: 'Test: notifications work' },
-  th: { takenBy: 'รับแล้ว: {n}', handled: 'ไม่ต้องดำเนินการแล้ว', guestCancel: 'แขกยกเลิกแล้ว', kitchenDone: 'ส่งออร์เดอร์เข้าครัวแล้ว', kitchen: 'ส่งออร์เดอร์เข้าครัว', kitchenLate: 'ยืนยันออร์เดอร์แล้ว {m} นาทีก่อน — กด “✓ ส่งออร์เดอร์เข้าครัวแล้ว”', waits: 'รอ {m} นาที', check: '✅ คุณเข้ากะแล้ว — การแจ้งเตือนใช้งานได้', lost: 'ส่งไม่ถึง {n}', table: 'โต๊ะ', waiter: 'เรียกพนักงาน', bill: 'ขอเช็คบิล', order: 'ออร์เดอร์ใหม่', again: 'เตือนอีกครั้ง', guest: 'แขก', ready: 'อาหารพร้อมเสิร์ฟ', wholeTable: 'ทั้งโต๊ะ', test: 'ทดสอบ: การแจ้งเตือนใช้งานได้' },
-  ru: { takenBy: 'принято: {n}', handled: 'уже не нужно', guestCancel: 'гость отменил', kitchenDone: 'Заказ отправлен на кухню', kitchen: 'Отправьте заказ на кухню', kitchenLate: 'Заказ подтверждён {m} мин назад — нажмите «✓ Заказ отправлен на кухню»', waits: 'ждёт {m} мин', check: '✅ Вы на смене — уведомления работают', lost: 'не дошло до {n}', table: 'Стол', waiter: 'Вызов официанта', bill: 'Просят счёт', order: 'Новый заказ', again: 'Напоминание', guest: 'Гость', ready: 'Заказ готов', wholeTable: 'весь стол', test: 'Проверка: уведомления приходят' },
-  my: { takenBy: '{n} လက်ခံပြီး', handled: 'မလိုတော့ပါ', guestCancel: 'ဧည့်သည် ပယ်ဖျက်ပြီး', kitchenDone: 'အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပြီးပါပြီ', kitchen: 'အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပါ', kitchenLate: 'အော်ဒါ အတည်ပြုပြီး {m} မိနစ် ကြာပြီ — “✓ အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပြီး” ကို နှိပ်ပါ', waits: '{m} မိနစ် စောင့်နေသည်', check: '✅ သင် တာဝန်ချိန်ရောက်ပြီ — အသိပေးချက်များ အလုပ်လုပ်သည်', lost: '{n} ထံ မရောက်ပါ', table: 'စားပွဲ', waiter: 'စားပွဲထိုး ခေါ်နေသည်', bill: 'ဘေလ် တောင်းနေသည်', order: 'အော်ဒါ အသစ်', again: 'သတိပေးချက်', guest: 'ဧည့်သည်', ready: 'အော်ဒါ အဆင်သင့် ဖြစ်ပြီ', wholeTable: 'စားပွဲတစ်ခုလုံး', test: 'စမ်းသပ်: အသိပေးချက်များ အလုပ်လုပ်သည်' },
+  en: { takenBy: 'handled by {n}', handled: 'no longer needed', atTable: 'the waiter is at the table', guestCancel: 'cancelled by the guest', kitchenDone: 'Order sent to the kitchen', kitchen: 'Send the order to the kitchen', kitchenLate: 'Order confirmed {m} min ago — tap “✓ Order sent to the kitchen”', waits: 'waiting {m} min', check: '✅ You are on shift — notifications work', lost: 'not delivered to {n}', table: 'Table', waiter: 'Waiter call', bill: 'Bill requested', order: 'New order', again: 'Reminder', guest: 'Guest', ready: 'Order is ready', wholeTable: 'whole table', test: 'Test: notifications work' },
+  th: { takenBy: 'รับแล้ว: {n}', handled: 'ไม่ต้องดำเนินการแล้ว', atTable: 'พนักงานอยู่ที่โต๊ะแล้ว', guestCancel: 'แขกยกเลิกแล้ว', kitchenDone: 'ส่งออร์เดอร์เข้าครัวแล้ว', kitchen: 'ส่งออร์เดอร์เข้าครัว', kitchenLate: 'ยืนยันออร์เดอร์แล้ว {m} นาทีก่อน — กด “✓ ส่งออร์เดอร์เข้าครัวแล้ว”', waits: 'รอ {m} นาที', check: '✅ คุณเข้ากะแล้ว — การแจ้งเตือนใช้งานได้', lost: 'ส่งไม่ถึง {n}', table: 'โต๊ะ', waiter: 'เรียกพนักงาน', bill: 'ขอเช็คบิล', order: 'ออร์เดอร์ใหม่', again: 'เตือนอีกครั้ง', guest: 'แขก', ready: 'อาหารพร้อมเสิร์ฟ', wholeTable: 'ทั้งโต๊ะ', test: 'ทดสอบ: การแจ้งเตือนใช้งานได้' },
+  ru: { takenBy: 'принято: {n}', handled: 'уже не нужно', atTable: 'официант у стола', guestCancel: 'гость отменил', kitchenDone: 'Заказ отправлен на кухню', kitchen: 'Отправьте заказ на кухню', kitchenLate: 'Заказ подтверждён {m} мин назад — нажмите «✓ Заказ отправлен на кухню»', waits: 'ждёт {m} мин', check: '✅ Вы на смене — уведомления работают', lost: 'не дошло до {n}', table: 'Стол', waiter: 'Вызов официанта', bill: 'Просят счёт', order: 'Новый заказ', again: 'Напоминание', guest: 'Гость', ready: 'Заказ готов', wholeTable: 'весь стол', test: 'Проверка: уведомления приходят' },
+  my: { takenBy: '{n} လက်ခံပြီး', handled: 'မလိုတော့ပါ', atTable: 'စားပွဲထိုး စားပွဲသို့ ရောက်ပြီး', guestCancel: 'ဧည့်သည် ပယ်ဖျက်ပြီး', kitchenDone: 'အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပြီးပါပြီ', kitchen: 'အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပါ', kitchenLate: 'အော်ဒါ အတည်ပြုပြီး {m} မိနစ် ကြာပြီ — “✓ အော်ဒါကို မီးဖိုချောင်သို့ ပို့ပြီး” ကို နှိပ်ပါ', waits: '{m} မိနစ် စောင့်နေသည်', check: '✅ သင် တာဝန်ချိန်ရောက်ပြီ — အသိပေးချက်များ အလုပ်လုပ်သည်', lost: '{n} ထံ မရောက်ပါ', table: 'စားပွဲ', waiter: 'စားပွဲထိုး ခေါ်နေသည်', bill: 'ဘေလ် တောင်းနေသည်', order: 'အော်ဒါ အသစ်', again: 'သတိပေးချက်', guest: 'ဧည့်သည်', ready: 'အော်ဒါ အဆင်သင့် ဖြစ်ပြီ', wholeTable: 'စားပွဲတစ်ခုလုံး', test: 'စမ်းသပ်: အသိပေးချက်များ အလုပ်လုပ်သည်' },
 };
 
 function session(token) {
@@ -2702,7 +2739,7 @@ function pushStale({ s, ref, kind }) {
   if (live) return '';
   const L = PUSH_TEXT[s.lang] || PUSH_TEXT.en;
   if (kind === 'kitchen') return `✓ ${L.kitchenDone}${by ? ` · ${by}` : ''}`;
-  return `✓ ${L[kind] || ''} — ${c?.cancelled ? L.guestCancel : by ? L.takenBy.replace('{n}', by) : L.handled}`;
+  return `✓ ${L[kind] || ''} — ${c?.cancelled ? L.guestCancel : !by && (c || o).came ? L.atTable : by ? L.takenBy.replace('{n}', by) : L.handled}`;
 }
 
 // «Проверить уведомление»: через 10 секунд (успеть заблокировать экран) или через 6 минут — телефон успевает
@@ -2807,8 +2844,8 @@ function staffActionDo(b) {
   ses.actAt = Date.now();
   const who = { by: member.id, bn: member.name };
   const ackOrder = (x) => {
-    if (x.ackAt) return;
-    Object.assign(x, { ackAt: Date.now(), ackBy: member.name });
+    if (x.ackAt && (x.ackBy || !x.came)) return; // came — подошли, отметив на планшете: имя узнаём сейчас
+    Object.assign(x, { ackAt: x.ackAt || Date.now(), ackBy: member.name });
     logEvent(r.id, 'order_ack', { ...who, id: x.id, table: x.table, ms: x.ackAt - x.at, total: x.total });
   };
   // К оплате по строкам заказа (часть строк могли оплатить отдельные гости)
@@ -5137,6 +5174,7 @@ const PUBLIC = {
   'GET /api/guest/state': guestState,
   'POST /api/guest/call': guestCall,
   'POST /api/guest/cancel': guestCancel,
+  'POST /api/guest/came': guestCame,
   'POST /api/guest/cancel-why': guestCancelWhy,
   'POST /api/guest/join': guestJoin,
   'GET /api/version': () => ({ version: VERSION, instance: INSTANCE }),
