@@ -1918,7 +1918,7 @@ function slideHtml(s, current) {
     // Акция с ценой: заказ прямо со слайда
     (s.order && !isEntrance() ? '<button class="porder" data-porder="' + esc(s.order) + '">' + (s.price > 0 ? t('orderPromo') + ' · ' + (s.from ? fromPrice(s.price) : money(s.price)) : t('orderByPromo')) + '</button>' : '') +
     (s.qr || s.phone ? '<div class="contact ' + qrClass(s.qrPos) + ' size-' + (s.qrSize || 'm') + '">' +
-      (s.qr ? '<div class="qr">' + qrSvg(s.qr) + '</div><div class="small">' + t('scan') + '</div>' : '') +
+      (s.qr ? '<div class="qr">' + qrSvg(s.qr + (s.qrLang ? '&l=' + lang : '')) + '</div><div class="small">' + t('scan') + '</div>' : '') +
       (s.phone ? '<div class="phone">📞 ' + esc(s.phone) + '</div>' : '') + '</div>' : '') +
     (tr(s.title) || tr(s.text) ? captionHtml(s) : '');
 }

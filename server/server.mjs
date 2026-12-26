@@ -1942,6 +1942,7 @@ function slidesFor(r, dev) {
       type: 'ad', id: a.id, image: a.image, images: a.images || {}, off: a.langOff || [], strict: true,
       phone: a.phone || '', // рекламодатель и название — только для поиска в портале
       qr: a.link ? `${PUBLIC_URL}/go/a/${a.id}?r=${r.id}${dev ? `&t=${scanCode(dev)}` : ''}` : '', ...qrPlace(a), ...framing(a),
+      ...(a.link && Object.keys(a.wa || {}).length ? { qrLang: 1 } : {}), // планшет добавит в QR язык гостя
       cta: a.cta?.enabled ? publicCta(a.cta) : null,
     }));
   // ИИ-персонаж — первым слайдом карусели
@@ -1986,6 +1987,36 @@ function qrRedirect(kind, id, rid, dev) {
   if (kind === 'a' && db.devices[dev]?.restaurantId === rid) bump(`dscan|${dev}|${day()}`); // скан рекламы с этого планшета
   save();
   return target.link;
+}
+
+// Реклама с текстами WhatsApp: открываем чат сразу на языке гостя. Номер и код («Code: Z8U») берём из самой ссылки:
+// сервер переходит по ней за гостя — бот рекламодателя считает переход, как раньше. Язык не указан, текста на нём нет,
+// ссылка не ответила за 2,5 секунды или ведёт не в WhatsApp — открываем её как есть
+const waParts = (u) => {
+  try {
+    const x = new URL(u), text = x.searchParams.get('text') || '';
+    const phone = x.hostname === 'wa.me' ? x.pathname.slice(1) : /^(api|web)\.whatsapp\.com$/.test(x.hostname) ? x.searchParams.get('phone') || '' : '';
+    return /^\+?\d{6,16}\/?$/.test(phone) ? { phone: phone.replace(/\D/g, ''), code: (text.match(/(?:code|код)\s*[:：]\s*[\w-]{2,24}/i) || [''])[0] } : null;
+  } catch { return null; }
+};
+async function waTarget(link, text, ua) {
+  let u = link, w = waParts(u);
+  const until = AbortSignal.timeout(2500);
+  try {
+    for (let i = 0; i < 3 && !w; i++) {
+      const { protocol, hostname } = new URL(u);
+      if (protocol !== 'https:' || !/\.[a-z]{2,}$/i.test(hostname)) return link;
+      const r = await fetch(u, { redirect: 'manual', signal: until, headers: { 'user-agent': String(ua || 'Mozilla/5.0').slice(0, 300) } });
+      r.body?.cancel().catch(() => {});
+      const to = r.status >= 300 && r.status < 400 && r.headers.get('location');
+      if (!to) return link;
+      u = new URL(to, u).href;
+      w = waParts(u);
+    }
+  } catch { return link; }
+  if (!w) return link;
+  const msg = w.code && !text.toLowerCase().includes(w.code.toLowerCase()) ? `${text} ${w.code}` : text;
+  return `https://wa.me/${w.phone}?text=${encodeURIComponent(msg)}`;
 }
 
 // ИИ-персонаж ресторана: включён и выбран из библиотеки персонажей
@@ -4747,7 +4778,16 @@ function cleanAd(a) {
     active: !!a.active, cat: AD_CATS[a.cat] ? a.cat : 'other',
     link: String(a.link || '').trim(), phone: String(a.phone || '').trim(), ...qrPlace(a), ...framing(a),
     cta: cleanCta(a.cta), leadToMe: a.leadToMe !== false, // заявки — в бот оповещений портала (по умолчанию да)
+    ...(a.wa && typeof a.wa === 'object' ? { wa: cleanWa(a.wa) } : {}),
   };
+}
+// Текст, с которым после скана QR открывается WhatsApp, — на языке, выбранном на планшете
+const cleanWa = (w) => Object.fromEntries(AD_LANGS.map((l) => [l, String(w?.[l] || '').trim().slice(0, 300)]).filter(([, v]) => v));
+// JetMobility: ссылка бота всегда даёт английский текст — один раз вписываем тексты на четырёх языках, дальше их правят в портале
+for (const a of db.ads) {
+  if (a.wa || !/^https?:\/\/(www\.)?jetmobility\.org\//i.test(a.link || '')) continue;
+  a.wa = { ru: 'Здравствуйте! Хочу арендовать транспорт.', en: "Hello! I'd like to rent a vehicle.", th: 'สวัสดี ต้องการเช่ารถ', zh: '您好！我想租车。' };
+  save();
 }
 
 // ---------- Заявки по рекламе: имя и телефон гостя → бот оповещений и/или бот рекламодателя, список в портале
@@ -5102,8 +5142,9 @@ function admin(method, p, b, me, q) {
     return c;
   }
   if (method === 'POST' && p === '/api/ads') {
-    const ad = cleanAd(b);
-    ad.leadTg = db.ads.find((a) => a.id === ad.id)?.leadTg; // бот рекламодателя меняется отдельно и наружу не отдаётся
+    const ad = cleanAd(b), old = db.ads.find((a) => a.id === ad.id);
+    if (!ad.wa && old?.wa) ad.wa = old.wa; // сохранили из вкладки прежней версии — тексты WhatsApp не теряем
+    ad.leadTg = old?.leadTg; // бот рекламодателя меняется отдельно и наружу не отдаётся
     const i = db.ads.findIndex((a) => a.id === ad.id);
     if (i >= 0) db.ads[i] = ad; else db.ads.push(ad);
     save();
@@ -5969,8 +6010,10 @@ const server = http.createServer(async (req, res) => {
     }
     const go = req.method === 'GET' && url.pathname.match(/^\/go\/([ap])\/([\w-]+)$/);
     if (go) {
-      const target = qrRedirect(go[1], go[2], url.searchParams.get('r'), deviceOfCode(url.searchParams.get('t')));
+      let target = qrRedirect(go[1], go[2], url.searchParams.get('r'), deviceOfCode(url.searchParams.get('t')));
       if (!target) return send(res, 404, { error: 'link not found' });
+      const text = go[1] === 'a' && db.ads.find((a) => a.id === go[2])?.wa?.[url.searchParams.get('l')];
+      if (typeof text === 'string' && text) target = await waTarget(target, text, req.headers['user-agent']);
       res.writeHead(302, { location: target });
       return res.end();
     }

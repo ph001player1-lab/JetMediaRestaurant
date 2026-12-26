@@ -1793,7 +1793,14 @@ function ctaHtml(a, i) {
   const c = a.cta || {}, tg = a.leadTg || {};
   const row = (key, label) => `<tr><td>${label}</td>${['ru', 'en', 'th', 'zh'].map((l) =>
     `<td><input data-ctal="${key}|${l}" value="${esc((c[key] || {})[l] || '')}"></td>`).join('')}</tr>`;
-  return `<tr class="ctarow" data-i="${i}"><td colspan="12"><details data-ctaid="${esc(a.id || '')}" ${ctaOpen.has(a.id) ? 'open' : ''}>
+  const wa = a.wa || {}, waOn = ['ru', 'en', 'th', 'zh'].filter((l) => wa[l]);
+  return `<tr class="ctarow" data-i="${i}"><td colspan="12"><details data-ctaid="${esc(a.id || '')}|wa" ${ctaOpen.has(`${a.id}|wa`) ? 'open' : ''}>
+    <summary><b>Сообщение WhatsApp на языке гостя</b> — ${waOn.length ? waOn.map((l) => l.toUpperCase()).join(', ') : 'как в самой ссылке'}</summary>
+    <div class="ctabox"><table class="ctat"><tr><th></th><th>RU</th><th>EN</th><th>TH</th><th>中文</th></tr>
+      <tr><td>Текст</td>${['ru', 'en', 'th', 'zh'].map((l) => `<td><input data-wal="${l}" maxlength="300" value="${esc(wa[l] || '')}"></td>`).join('')}</tr></table>
+      <small class="hint">Если ссылка для QR ведёт в WhatsApp, гость откроет чат с этим текстом — на языке, выбранном на планшете. Код из ссылки (например, «Code: Z8U») добавится сам.
+        Пустое поле — текст, который даёт сама ссылка.</small></div></details>
+    <details data-ctaid="${esc(a.id || '')}" ${ctaOpen.has(a.id) ? 'open' : ''}>
     <summary><b>Кнопка заявки</b> — ${c.enabled ? 'включена' : 'выключена'} · заявок: ${a.leads || 0}</summary>
     <div class="ctabox">
       <div class="filters">
@@ -1847,6 +1854,7 @@ $('ads').oninput = $('ads').onchange = async (e) => {
     a.langOff = e.target.checked ? (a.langOff || []).filter((x) => x !== l) : [...new Set([...(a.langOff || []), l])];
     return;
   }
+  if (e.target.dataset.wal) { a.wa = { ...(a.wa || {}), [e.target.dataset.wal]: e.target.value }; return; }
   // Кнопка заявки: включение, форма, время сообщения, тексты по языкам
   const { cta, ctal } = e.target.dataset;
   if (cta || ctal) {
