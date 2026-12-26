@@ -997,7 +997,7 @@ function render(s, force) {
   const noTab = (tb) => Object.keys(s.tablets || {}).length > 0 && !s.tablets[tb];
   const devPill = (tb) => {
     const d = devOf(tb), x = s.tablets?.[tb];
-    return !d ? '' : `<span class="devpill dev-${d}">${d === 'off' ? `📴 ${t('devOn')}${x.since ? ' · ' + t('devOffSince').replace('{t}', new Date(x.since).toTimeString().slice(0, 5)) : ''}` : `🪫 ${t('devCharge')} · ${x.bat}%`}</span>`;
+    return !d ? '' : `<span class="devpill dev-${d}">${d === 'off' ? `📴 ${t('devOn')}${x.since ? ' · ' + t('devOffSince').replace('{t}', JetFloor.sinceText(x.since, lang)) : ''}` : `🪫 ${t('devCharge')} · ${x.bat}%`}</span>`;
   };
   const orderTables = [...new Set(s.orders.map((o) => o.table))];
   const orderBlock = (tb) => {

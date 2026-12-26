@@ -77,6 +77,13 @@
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem('jf:' + k); localStorage.setItem('jf:' + k, v); } catch { return null; } return null; };
   const short = (tb) => String(tb).replace(/^(стол|table|โต๊ะ|စားပွဲ)\s*/i, '') || String(tb);
   const money = (n) => '฿' + Math.round(n).toLocaleString('en');
+  // с какого времени не на связи: сегодня — «15:17», раньше — с датой: «22 дек 15:17»
+  const sinceText = (ts, l) => {
+    const d = new Date(ts), hm = d.toTimeString().slice(0, 5);
+    if (d.toDateString() === new Date().toDateString()) return hm;
+    const day = d.toLocaleDateString({ ru: 'ru-RU', th: 'th-TH', my: 'my-MM' }[l] || 'en-GB', { day: 'numeric', month: 'short' });
+    return `${l === 'ru' ? day.replace('.', '') : day} ${hm}`;
+  };
   const mins = (ts) => Math.max(0, Math.floor((Date.now() - ts) / 60000));
   const ui = { zone: store('zone') || '', mine: store('mine') === '1', queue: store('queue') !== '0' };
   // «ваш ход»: что официант должен сделать, по срочности
@@ -311,7 +318,7 @@
         : !later.length && !cooking.length && !devs.length ? `<p class="empty">${t('allFree')}</p>` : '';
       // планшеты столов: включить, поставить на зарядку
       if (devs.length) html += `<div class="fqh"><b>${t('tabletsQ')} · ${devs.length}</b></div>` + devs.map((x) => `<div class="frow r-dev" data-ftab="${esc(x.tb)}"><span class="fdot" style="background:${x.dev === 'off' ? '#111' : '#555'}">${esc(short(x.tb))}</span>
-        <span class="ftx"><b>${esc(t(x.dev === 'off' ? 'need_devoff' : 'need_devbat'))}</b><small>${esc(x.dev === 'off' ? (x.devSince ? t('devSince').replace('{t}', new Date(x.devSince).toTimeString().slice(0, 5)) : t('devOffS')) : t('devBat').replace('{p}', x.devBat))} · ${where(x)}</small></span></div>`).join('');
+        <span class="ftx"><b>${esc(t(x.dev === 'off' ? 'need_devoff' : 'need_devbat'))}</b><small>${esc(x.dev === 'off' ? (x.devSince ? t('devSince').replace('{t}', sinceText(x.devSince, lang)) : t('devOffS')) : t('devBat').replace('{p}', x.devBat))} · ${where(x)}</small></span></div>`).join('');
       if (cooking.length) html += `<div class="fqh"><b>${t('atKitchen')} · ${cooking.length}</b></div>`
         + cooking.map((x) => row(x, `${t('st_cook')} · ${mins(x.since)} ${t('min')}`, t(x.q === 'served' ? 'need_cookNoScreen' : 'need_cook'))).join('');
       // пока стол не освободился: взять оплату, закрыть стол
@@ -502,5 +509,5 @@
 .ftool .fput{border:2px dashed #d9cdc1;background:transparent;font-weight:700}
 label.fq{display:flex!important;flex-direction:row;gap:10px;align-items:flex-start;margin:10px 0;font-size:14px}label.fq input{width:20px!important;height:20px;flex:none;margin:0}`;
   const tag = document.createElement('style'); tag.textContent = css; document.head.appendChild(tag);
-  window.JetFloor = { view, editor, stateOf, sig: () => `${ui.zone}|${ui.mine}|${ui.queue}`, resetEditor: () => { ed.draft = null; } };
+  window.JetFloor = { sinceText, view, editor, stateOf, sig: () => `${ui.zone}|${ui.mine}|${ui.queue}`, resetEditor: () => { ed.draft = null; } };
 })();
