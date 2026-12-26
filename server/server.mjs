@@ -45,6 +45,7 @@ const STATIC = {
   '/guest/': 'guest.html',
   '/staff/': 'staff.html',
   '/kitchen/': 'kitchen.html',
+  '/board/': 'board.html',
   '/staff/manifest.json': 'manifest.json',
   '/staff/sw.js': 'sw.js',
   // запас планшета стола: страница и картинки в памяти планшета (работает и без связи)
@@ -63,12 +64,15 @@ const STATIC = {
   '/vendor/floor.js': 'vendor/floor.js',
   '/vendor/menu-volume.js': 'vendor/menu-volume.js',
   '/vendor/menucats.js': 'vendor/menucats.js',
+  '/vendor/setup.js': 'vendor/setup.js',
+  // шрифт табло: узкий и жирный — цифры видно издалека (Sofia Sans Condensed, лицензия OFL)
+  ...Object.fromEntries(['latin-700', 'latin-900', 'cyrillic-700', 'cyrillic-900'].map((x) => [`/vendor/fonts/${x}.woff2`, `assets/fonts/sofia-sans-condensed-${x}-normal.woff2`])),
   // слайды инструкции установки приложения (ЛК → Персонал)
   '/staff/install/samsung-1.jpg': 'assets/install/samsung-1.jpg',
   '/staff/install/samsung-2.jpg': 'assets/install/samsung-2.jpg',
   '/staff/install/samsung-3.jpg': 'assets/install/samsung-3.jpg',
 };
-const TYPES = { html: 'text/html; charset=utf-8', json: 'application/manifest+json', js: 'text/javascript', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg' };
+const TYPES = { html: 'text/html; charset=utf-8', json: 'application/manifest+json', js: 'text/javascript', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', woff2: 'font/woff2' };
 const FILES = Object.fromEntries(Object.values(STATIC).map((f) => [f, fs.readFileSync(new URL(`./${f}`, import.meta.url))]));
 // инструкция ЛК (server/guide/): файл читаем при первом запросе и держим в памяти
 const guideCache = new Map();
@@ -105,7 +109,7 @@ const PROD_API = process.env.PROD_API || 'http://api:3000';
 const pulled = new Map();
 async function pullDevice(id) {
   if (INSTANCE !== 'test' || !process.env.DEVICE_KEY || !id) return;
-  const d0 = db.devices[id], known = d0 && db.restaurants[d0.restaurantId] && (d0.table || d0.role === 'entrance');
+  const d0 = db.devices[id], known = d0 && db.restaurants[d0.restaurantId] && placed(d0);
   if (Date.now() - (pulled.get(id) || 0) < (known ? 600_000 : 30_000)) return;
   pulled.set(id, Date.now());
   try {
@@ -401,7 +405,9 @@ async function testAlive() {
 }
 
 // Страница планшета: рабочая или тестовая версия — по выбору в портале
-const guestUrl = (d) => `${d.channel === 'test' ? TEST_URL : PUBLIC_URL}/guest/?d=${encodeURIComponent(d.id)}`;
+// роль планшета: стол (table), вход (entrance) или табло для зала (board) — у табло своя страница
+const placed = (d) => !!(d.table || d.role === 'entrance' || d.role === 'board');
+const guestUrl = (d) => `${d.channel === 'test' ? TEST_URL : PUBLIC_URL}/${d.role === 'board' && !d.showRest ? 'board' : 'guest'}/?d=${encodeURIComponent(d.id)}`;
 const UPLOADS = path.join(DATA_DIR, 'uploads');
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 // Что можно хранить в uploads: фото, картинки персонажей (в т. ч. SVG) и звук
@@ -685,14 +691,14 @@ if (fs.existsSync(RESET_FILE)) {
 function auditText(method, p, b) {
   let m;
   const dev = (x) => decodeURIComponent(x);
-  if (p === '/api/restaurants') return [`Ресторан сохранён: ${b.name || ''}`, b.id];
+  if (p === '/api/restaurants') return [`Ресторан сохранён: ${b.name || db.restaurants[b.id]?.name || ''}`, b.id];
   if ((m = p.match(/^\/api\/restaurants\/([^/]+)\/sync$/))) return [b.once ? 'Меню загружено из источника один раз, дальше — вручную' : 'Синхронизация меню', m[1]];
   if ((m = p.match(/^\/api\/restaurants\/([^/]+)\/test-visit$/))) return [`Статистика: ${b.test ? 'помечено тестовым' : 'снова учитывается'} — ${visitLabel(b.label) || 'визит'}`, m[1]];
   if ((m = p.match(/^\/api\/restaurants\/([^/]+)$/))) return [`Ресторан удалён: ${m[1]}`, m[1]];
   if ((m = p.match(/^\/api\/devices\/([^/]+)\/command$/))) return [`Команда «${b.type}» устройству ${dev(m[1])}`, db.devices[dev(m[1])]?.restaurantId];
   if ((m = p.match(/^\/api\/devices\/([^/]+)\/wifi$/))) return [`Wi-Fi устройства ${dev(m[1])}: ${(b.list || []).map((n) => n.ssid + (n.primary ? ' (основная)' : '')).join(', ') || 'своих сетей нет'}`, db.devices[dev(m[1])]?.restaurantId];
   if ((m = p.match(/^\/api\/devices\/([^/]+)\/view$/))) return [`Устройство ${dev(m[1])}: ${b.restaurantId ? `показ ресторана «${db.restaurants[b.restaurantId]?.name || ''}» (просмотр)` : 'показ ресторана выключен'}`, db.devices[dev(m[1])]?.restaurantId];
-  if ((m = p.match(/^\/api\/devices\/([^/]+)\/assign$/))) return [`Устройство ${dev(m[1])} → ${db.restaurants[b.restaurantId]?.name || 'не привязано'}${b.table ? ` · ${b.table}` : ''}`, b.restaurantId];
+  if ((m = p.match(/^\/api\/devices\/([^/]+)\/assign$/))) return [`Устройство ${dev(m[1])} → ${db.restaurants[b.restaurantId]?.name || 'не привязано'}${b.table ? ` · ${{ board: 'табло', entrance: 'вход' }[b.table] || b.table}` : ''}`, b.restaurantId];
   if ((m = p.match(/^\/api\/devices\/([^/_][^/]*)$/))) return [`Устройство удалено: ${dev(m[1])}`]; // _wifi, _channel — настройки, не устройства
   if (p === '/api/uploads/replace') return ['Картинка пережата и заменена'];
   if (p === '/api/export/link') return ['Создана ссылка на 48 ч: все фото акций и рекламы (ZIP)'];
@@ -1046,7 +1052,7 @@ function devicePoll(b, q, req) {
   d.ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
   // Страница планшета сама восстанавливается: привязан к столу или входу, а показывает не ту страницу (например,
   // после переустановки агента загрузчиком) — шлём нужную. Страницу, заданную вручную кнопкой «Страница», не трогаем
-  const want = d.urlWant !== undefined ? d.urlWant : d.restaurantId && (d.table || d.role === 'entrance') ? guestUrl(d) : null;
+  const want = d.urlWant !== undefined ? d.urlWant : d.restaurantId && placed(d) ? guestUrl(d) : null;
   if (want !== null && typeof d.telemetry.url === 'string' && d.telemetry.url !== want && !d.queue.some((c) => c.type === 'url')
     && Date.now() - (d.urlFixAt || 0) > 60_000) {
     d.urlFixAt = Date.now();
@@ -1454,7 +1460,7 @@ function pageWatch(now = Date.now()) {
       continue;
     }
     // следим за страницами столов и входа; не трогаем: показ чужого ресторана, тестовый канал, страницу, заданную вручную
-    const watched = d.restaurantId && (d.table || d.role === 'entrance') && !d.showRest && d.channel !== 'test' && d.urlWant === undefined
+    const watched = d.restaurantId && placed(d) && !d.showRest && d.channel !== 'test' && d.urlWant === undefined
       && d.pageSeen && now - (d.lastSeen || 0) < ONLINE_MS && !d.offAt && d.telemetry?.screen !== false;
     if (!watched) continue;
     // отсчёт — с последнего ответа страницы, включения экрана, возвращения на связь и запуска сервера
@@ -1528,9 +1534,10 @@ async function tgTo(kind, text) {
 const tgAlert = (text) => tgTo('devices', text);
 const clock = (ts) => new Date(ts).toLocaleString('ru-RU', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
+const placeName = (d) => (d.role === 'entrance' ? 'вход' : d.role === 'board' ? 'табло' : d.table ? tableLabel(d.table) : '');
 function deviceName(d) {
   const r = db.restaurants[d.restaurantId];
-  const place = d.role === 'entrance' ? 'вход' : d.table ? tableLabel(d.table) : 'без стола';
+  const place = placeName(d) || 'без стола';
   return `${r ? r.name : 'Без ресторана'} · ${place} (${d.id})`;
 }
 
@@ -1924,6 +1931,103 @@ function packed(q, r, content0) {
   return { mv: m.mv, ...(q.mv === m.mv ? {} : { menu: m.menu }), cv, ...(q.cv === cv ? {} : content) };
 }
 
+// ---------- Табло: планшет на видном месте в зале — крупно, цветом и звуком показывает, какой стол зовёт
+
+// Планшет — стол, вход или табло; агент сразу открывает нужную страницу
+function placeDevice(d, rid, role, table) {
+  d.restaurantId = rid;
+  d.role = rid ? role : 'table';
+  d.table = rid && table && role === 'table' ? String(table) : null;
+  delete d.urlWant; // привязали — страница стола, входа или табло
+  d.queue = [...(d.queue || []).filter((c) => c.type !== 'url'), { type: 'url', url: rid && placed(d) ? guestUrl(d) : '' }];
+}
+// Настройки табло: вид (пусто — сам: есть схема зала — цифра и схема, нет — цифры), что показывать, звук, как стоит экран
+const BOARD_DEF = { view: '', kinds: { call: true, bill: true, order: true }, sound: 'loud', dir: 'h', flip: false, lang: '' };
+function cleanBoard(b, old = {}) {
+  const x = { ...BOARD_DEF, ...old }, one = (v, list, def) => (list.includes(v) ? v : def);
+  return {
+    view: one(b.view, ['', 'digits', 'map', 'both'], x.view), sound: one(b.sound, ['loud', 'soft', 'off'], x.sound),
+    dir: one(b.dir, ['h', 'v'], x.dir), flip: b.flip === undefined ? !!x.flip : !!b.flip, lang: one(b.lang, ['ru', 'en', 'th'], x.lang || 'ru'),
+    kinds: Object.fromEntries(Object.keys(BOARD_DEF.kinds).map((k) => [k, b.kinds?.[k] === undefined ? x.kinds[k] !== false : !!b.kinds[k]])),
+  };
+}
+// Что сейчас ждёт официанта: по столам, самое срочное (вызов → счёт → новый заказ) и сколько ждёт. Кто-то нажал «Иду» —
+// стол ещё 10 секунд показан зелёным с именем. quiet — звук уже не нужен: забытый вызов, заказ старше 30 минут
+const BOARD_GOING_MS = 10_000;
+function boardCalls(r, kinds, now = Date.now()) {
+  const RANK = { call: 0, bill: 1, order: 2 }, wait = new Map(), going = new Map();
+  const add = (map, table, x) => { const y = map.get(table); if (!y || RANK[x.kind] < RANK[y.kind] || (x.kind === y.kind && x.at < y.at)) map.set(table, x); };
+  for (const c of db.calls) {
+    const kind = c.type === 'bill' ? 'bill' : 'call';
+    if (c.restaurantId !== r.id || c.cancelled || !kinds[kind]) continue;
+    if (!c.closed && c.status === 'new') add(wait, c.table, { id: c.id, table: c.table, kind, at: c.at, ...(c.forgot ? { quiet: 1 } : {}) });
+    else if (c.by && now - (c.ackAt || c.doneAt || 0) < BOARD_GOING_MS) add(going, c.table, { id: c.id, table: c.table, kind, at: c.at, who: c.by });
+  }
+  if (kinds.order) {
+    for (const o of db.orders) {
+      if (o.restaurantId !== r.id || o.src === 'staff' || o.test) continue;
+      if (!o.closed && o.status === 'pending' && !o.ackAt) add(wait, o.table, { id: o.id, table: o.table, kind: 'order', at: o.at, ...(now - o.at > ORDER_REMIND_MAX_MS ? { quiet: 1 } : {}) });
+      else if ((o.status === 'pending' || o.status === 'confirmed') && now - (o.confirmedAt || o.ackAt || 0) < BOARD_GOING_MS && (o.by || o.ackBy)) {
+        add(going, o.table, { id: o.id, table: o.table, kind: 'order', at: o.at, who: o.by || o.ackBy });
+      }
+    }
+  }
+  return [...[...wait.values()].sort((a, b) => a.at - b.at), ...[...going].filter(([t]) => !wait.has(t)).map(([, x]) => x)];
+}
+async function boardState(b, q) {
+  await pullDevice(q.d);
+  const d = db.devices[q.d], r = d && db.restaurants[d.restaurantId], now = Date.now();
+  if (!d) return { unassigned: true };
+  if (!r || d.role !== 'board' || d.showRest) return { mode: 'guest' }; // это уже не табло — страница стола
+  if (q.view !== '1') d.pageSeen = now; // сторож страницы: табло живо (просмотр из портала — не считается)
+  const board = cleanBoard({}, d.board), zones = floorOf(r).zones.filter((z) => z.tables.length).map(({ name, tables, decor }) => ({ name, tables, decor }));
+  const plan = { zones, extra: (r.tables || []).filter((t) => !zones.some((z) => z.tables.some((x) => x.t === t))) }, pv = verOf(plan);
+  return { mode: 'board', now, build: BUILD, instance: INSTANCE, version: VERSION, restaurant: { name: r.name }, board, calls: boardCalls(r, board.kinds, now),
+    pv, ...(q.pv === pv ? {} : { plan }) };
+}
+// Настройка планшета прямо с экрана: PIN менеджера этого ресторана → стол или табло. Неверный PIN: 5 раз с планшета или
+// 20 раз на ресторан за час — пауза (окно открывают и гости, и дети)
+const pinFails = new Map();
+const PIN_WAIT_MS = 10 * 60_000;
+function pinGate(key, max, now) {
+  const list = (pinFails.get(key) || []).filter((t) => now - t < (key[0] === 'r' ? 3600_000 : PIN_WAIT_MS));
+  if (list.length) pinFails.set(key, list); else pinFails.delete(key);
+  if (list.length >= max) throw fail(429, 'pin-wait');
+  return () => pinFails.set(key, [...list, now]);
+}
+function deviceSetup(b) {
+  const d = db.devices[String(b.d || '')], r = d && db.restaurants[d.restaurantId], now = Date.now();
+  if (!d || !r || d.showRest) throw fail(400, 'no-rest');
+  const bad = [pinGate(`d${d.id}`, 5, now), pinGate(`r${r.id}`, 20, now)];
+  const pin = String(b.pin || '').trim(), m = pin && (r.staff || []).find((x) => x.role === 'manager' && x.pin === pin);
+  if (!m) { bad.forEach((f) => f()); throw fail(403, 'pin-bad'); }
+  pinFails.delete(`d${d.id}`);
+  if (b.board && typeof b.board === 'object') {
+    const was = d.role === 'board';
+    d.board = cleanBoard(b.board, d.board);
+    if (!was) { placeDevice(d, r.id, 'board'); devNote(d, `назначен: табло (${m.name}, с планшета)`); }
+  } else if (b.table !== undefined) {
+    const table = String(b.table);
+    if (!(r.tables || []).includes(table)) throw fail(400, 'no-table');
+    if (d.role !== 'table' || d.table !== table) {
+      const was = guestUrl(d);
+      placeDevice(d, r.id, 'table', table);
+      if (was === guestUrl(d)) d.queue = d.queue.filter((c) => c.type !== 'url'); // с другого стола: страница та же и обновится сама
+      devNote(d, `назначен: ${tableLabel(table)} (${m.name}, с планшета)`);
+    }
+  } else {
+    return {
+      rest: r.name, tables: r.tables || [], table: d.role === 'table' ? d.table : null, role: d.role || 'table', board: cleanBoard({}, d.board),
+      floor: floorOf(r).zones.some((z) => z.tables.length),
+      taken: [...new Set(Object.values(db.devices).filter((x) => x.id !== d.id && x.restaurantId === r.id && x.role !== 'entrance' && x.table).map((x) => x.table))],
+    };
+  }
+  logEvent(r.id, 'setup', { dev: d.id, table: d.table || undefined, role: d.role, by: m.id, bn: m.name });
+  audit(`${m.name} (менеджер)`, `Планшет ${d.id}: ${placeName(d)} (с экрана планшета)`, r.id);
+  save();
+  return { ok: true, url: guestUrl(d) };
+}
+
 async function guestState(b, q) {
   if (q.k) return phoneState(q);
   await pullDevice(q.d);
@@ -1933,6 +2037,7 @@ async function guestState(b, q) {
   const view = q.view === '1' || !!d?.showRest;
   if (d && !q.preview && !view) d.pageSeen = Date.now(); // страница планшета открыта (предпросмотр в ЛК — не считается)
   const r = d && db.restaurants[d.showRest || d.restaurantId];
+  if (r && d.role === 'board' && !d.showRest) return { mode: 'board' }; // планшет назначили табло — страница перейдёт на /board/
   if (!r || (!d.table && d.role !== 'entrance' && !d.showRest)) return { unassigned: true };
   const base = {
     restaurant: { name: r.name, langs: r.langs, address: r.address || '', district: DISTRICTS.find((x) => x.id === r.district) || null },
@@ -3125,7 +3230,7 @@ function managerGet(b, q) {
       .map((c) => ({ id: c.id, name: c.name, image: c.images.idle, greetings: c.greetings, phrases: c.phrases })),
     themes: THEMES,
     devices: Object.values(db.devices).filter((d) => d.restaurantId === r.id).map((d) => ({
-      id: d.id, entrance: d.role === 'entrance', table: d.table, online: Date.now() - d.lastSeen < ONLINE_MS,
+      id: d.id, entrance: d.role === 'entrance', board: d.role === 'board', table: d.table, online: Date.now() - d.lastSeen < ONLINE_MS,
       lastSeen: d.lastSeen, ...pick(d.telemetry, ['battery', 'charging', 'wifi', 'rssi', 'version']),
     })),
   };
@@ -3905,7 +4010,7 @@ function addMonths(s, n) {
 }
 const highSeason = (s) => { const m = +s.slice(5, 7); return m >= 11 || m <= 3; };
 // устройства клиента: вручную или все планшеты его ресторана
-const autoDevices = (c) => (c.rid ? Object.values(db.devices).filter((d) => d.restaurantId === c.rid && (d.table || d.role === 'entrance')).length : 0);
+const autoDevices = (c) => (c.rid ? Object.values(db.devices).filter((d) => d.restaurantId === c.rid && placed(d)).length : 0);
 const clientDevices = (c) => (c.devicesManual >= 0 && c.devicesManual !== null && c.devicesManual !== '' ? Number(c.devicesManual) : autoDevices(c));
 function monthPrice(c, s) {
   if (c.customMonthly > 0) return c.customMonthly + (c.extra || 0);
@@ -4474,7 +4579,7 @@ async function guestLead(b) {
   const n = bud?.hour === hour ? bud.n : 0;
   if (n >= 10) throw fail(429, 'too many');
   leadBudget.set(d.id, { hour, n: n + 1 });
-  const place = d.role === 'entrance' ? 'вход' : d.table ? tableLabel(d.table) : '';
+  const place = placeName(d);
   const lead = { id: uid(), at: Date.now(), ad: a.id, rid: r.id, dev: d.id, place, name, phone, lang: b.lang, sent: [] };
   db.leads = [lead, ...db.leads].slice(0, 5000);
   logEvent(r.id, 'lead', { dev: d.id, ad: a.id, table: d.table || undefined });
@@ -4499,7 +4604,7 @@ async function guestJoinRequest(b) {
   const n = bud?.hour === hour ? bud.n : 0;
   if (n >= 5) throw fail(429, 'too many');
   leadBudget.set(`j:${d.id}`, { hour, n: n + 1 });
-  const place = d.role === 'entrance' ? 'вход' : d.table ? tableLabel(d.table) : '';
+  const place = placeName(d);
   const jr = { id: uid(), at: Date.now(), rid: r?.id || '', dev: d.id, place, name, phone, lang: String(b.lang || '').slice(0, 5), done: false };
   db.joinReqs = [jr, ...db.joinReqs].slice(0, 2000);
   save();
@@ -4897,7 +5002,7 @@ function admin(method, p, b, me, q) {
         const ch = b.channel === 'test' ? 'test' : undefined;
         if (x.channel === ch) continue;
         x.channel = ch;
-        if (x.table || x.role === 'entrance') { x.queue.push({ type: 'url', url: guestUrl(x) }); n++; }
+        if (placed(x)) { x.queue.push({ type: 'url', url: guestUrl(x) }); n++; }
       }
       save();
       return { n };
@@ -4934,7 +5039,7 @@ function admin(method, p, b, me, q) {
     if (INSTANCE === 'test') throw fail(400, 'Переключать версии можно в рабочем портале');
     const ch = b.channel === 'test' ? 'test' : undefined;
     return (ch ? testAlive() : Promise.resolve()).then(() => {
-      if (d.channel !== ch && (d.table || d.role === 'entrance')) { delete d.urlWant; d.queue.push({ type: 'url', url: guestUrl({ ...d, channel: ch }) }); }
+      if (d.channel !== ch && placed(d)) { delete d.urlWant; d.queue.push({ type: 'url', url: guestUrl({ ...d, channel: ch }) }); }
       d.channel = ch;
       save();
       return {};
@@ -4949,13 +5054,7 @@ function admin(method, p, b, me, q) {
     return {};
   }
   if (method === 'POST' && m[2] === 'assign') {
-    // Привязка к столу сразу переключает планшет на интерфейс стола
-    d.restaurantId = b.restaurantId || null;
-    d.role = b.restaurantId && b.table === 'entrance' ? 'entrance' : 'table';
-    d.table = b.restaurantId && b.table && d.role === 'table' ? String(b.table) : null;
-    const placed = d.table || d.role === 'entrance';
-    delete d.urlWant; // привязали к столу — страница стола
-    d.queue.push({ type: 'url', url: placed ? guestUrl(d) : '' });
+    placeDevice(d, b.restaurantId || null, ['entrance', 'board'].includes(b.table) ? b.table : 'table', b.table);
     save();
     return {};
   }
@@ -4983,6 +5082,8 @@ const PUBLIC = {
   'GET /api/diag/push': diagPush,
   'GET /api/diag/audit': diagAudit,
   'GET /api/diag/restaurant': diagRestaurant,
+  'GET /api/board/state': boardState,
+  'POST /api/device/setup': deviceSetup,
   'GET /api/kitchen/state': kitchenState,
   'POST /api/kitchen/ready': kitchenReady,
   'POST /api/guest/order': guestOrder,

@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JET MEDIA · Табло</title>
+<style>
+  /* Табло для зала: какой стол зовёт — видно с 10 метров. Планшет стоит или висит на виду, на зарядке.
+     Экран поворачиваем сами (настройка «Экран стоит»), поэтому всё рисуется внутри #stage в пикселях.
+     Только ES5: на планшетах старый WebView */
+  @font-face { font-family: Board; font-weight: 700; src: url(/vendor/fonts/latin-700.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
+  @font-face { font-family: Board; font-weight: 900; src: url(/vendor/fonts/latin-900.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
+  @font-face { font-family: Board; font-weight: 700; src: url(/vendor/fonts/cyrillic-700.woff2) format('woff2'); unicode-range: U+0400-045F, U+0490-0491; }
+  @font-face { font-family: Board; font-weight: 900; src: url(/vendor/fonts/cyrillic-900.woff2) format('woff2'); unicode-range: U+0400-045F, U+0490-0491; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #0b0f14; overflow: hidden; }
+  #stage { position: absolute; left: 50%; top: 50%; overflow: hidden; background: #0b0f14; color: #fff; font-family: Board, 'Roboto Condensed', 'Arial Narrow', 'Noto Sans Thai', sans-serif; }
+  #scr { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+  #scr div { position: absolute; white-space: nowrap; }
+  .tx { display: -webkit-flex; display: flex; align-items: center; justify-content: center; line-height: 1; font-weight: 900; }
+  .tx.l { justify-content: flex-start; } .tx.b { font-weight: 700; }
+  /* первые 10 секунд и после 2 минут ожидания — мигает негативом раз в секунду; между ними — спокойно «дышит» */
+  @keyframes inv { 0%, 49% { opacity: 0; } 50%, 100% { opacity: 1; } }
+  @keyframes dim { 0%, 100% { opacity: 0; } 50% { opacity: .3; } }
+  .inv { opacity: 0; animation: inv 1s linear infinite; }
+  .dim { left: 0; top: 0; right: 0; bottom: 0; background: #000; opacity: 0; animation: dim 2.4s ease-in-out infinite; }
+  #net, #tap { position: absolute; left: 0; right: 0; z-index: 20; display: none; text-align: center; font-weight: 700; font-size: 6vmin; line-height: 1.1; padding: 1.6vmin 3vmin; white-space: normal; }
+  #net { top: 0; background: #fff; color: #c62828; } #tap { bottom: 0; background: #ffc400; color: #0b0f14; font-size: 5vmin; }
+  #test { position: absolute; right: 1vmin; top: 1vmin; z-index: 19; display: none; background: #ffc400; color: #0b0f14; font-weight: 700; font-size: 3vmin; padding: .4vmin 1.6vmin; border-radius: 1vmin; }
+  #msg { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: none; align-items: center; justify-content: center; text-align: center; font-size: 6vmin; padding: 5vmin; line-height: 1.3; }
+  #info { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 30; display: none; background: rgba(0,0,0,.6); }
+  #info .b { position: absolute; left: 50%; top: 50%; width: 84vmin; margin-left: -42vmin; -webkit-transform: translateY(-50%); transform: translateY(-50%); background: #fff; color: #1b1f24; border-radius: 3vmin; padding: 4vmin; font-family: system-ui, Roboto, 'Noto Sans Thai', sans-serif; font-size: 3.2vmin; line-height: 1.5; }
+  #info b { font-size: 4.6vmin; } #info button { display: block; width: 100%; margin-top: 2vmin; border: 0; border-radius: 2vmin; padding: 2.8vmin; font: 700 3.8vmin system-ui, Roboto, sans-serif; background: #1b1f24; color: #fff; }
+  #info button.c { background: #e9edf1; color: #1b1f24; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="scr"></div><div id="msg"></div><div id="test">TEST</div><div id="net"></div><div id="tap"></div><div id="info"></div></div>
+<script src="/vendor/setup.js"></script>
+<script>
+var QS = new URLSearchParams(location.search), D = QS.get('d') || '', VIEW = QS.get('view') === '1';
+var TX = {
+  ru: { call: 'ЗОВЁТ', bill: 'СЧЁТ', order: 'ЗАКАЗ', going: 'ИДЁТ', wait: 'ждёт', h: 'ч', calm: 'Вызовов нет', more: 'ЕЩЁ', lCall: 'зовёт', lBill: 'счёт', lOrder: 'новый заказ', lGoing: 'уже идут',
+    net: 'НЕТ СВЯЗИ с {t} — новые вызовы могут не появиться', tap: '🔇 Нажмите на экран, чтобы включить звук', none: 'Планшет не привязан к ресторану', board: 'Табло', on: 'на связи', off: 'нет связи', close: 'Закрыть', dev: 'Планшет', ver: 'версия' },
+  en: { call: 'CALLING', bill: 'BILL', order: 'ORDER', going: 'GOING', wait: 'waiting', h: 'h', calm: 'No calls', more: 'MORE', lCall: 'calling', lBill: 'bill', lOrder: 'new order', lGoing: 'on the way',
+    net: 'NO CONNECTION since {t} — new calls may not appear', tap: '🔇 Tap the screen to turn the sound on', none: 'The tablet is not linked to a restaurant', board: 'Call board', on: 'online', off: 'offline', close: 'Close', dev: 'Tablet', ver: 'version' },
+  th: { call: 'เรียก', bill: 'เช็คบิล', order: 'ออร์เดอร์', going: 'กำลังไป', wait: 'รอ', h: 'ชม.', calm: 'ไม่มีการเรียก', more: 'อีก', lCall: 'เรียก', lBill: 'เช็คบิล', lOrder: 'ออร์เดอร์ใหม่', lGoing: 'กำลังไป',
+    net: 'ไม่มีการเชื่อมต่อตั้งแต่ {t} — การเรียกใหม่อาจไม่แสดง', tap: '🔇 แตะหน้าจอเพื่อเปิดเสียง', none: 'แท็บเล็ตยังไม่ได้ผูกกับร้าน', board: 'จอเรียกพนักงาน', on: 'ออนไลน์', off: 'ออฟไลน์', close: 'ปิด', dev: 'แท็บเล็ต', ver: 'เวอร์ชัน' }
+};
+// надписи на схеме зала (бар, вход…): менеджер ставит готовую, язык — табло
+var DECOR = { bar: ['Бар', 'Bar', 'บาร์'], entrance: ['Вход', 'Entrance', 'ทางเข้า'], cashier: ['Касса', 'Cashier', 'แคชเชียร์'], kitchen: ['Кухня', 'Kitchen', 'ครัว'], window: ['Окно', 'Window', 'หน้าต่าง'], wall: ['Стена', 'Wall', 'ผนัง'] };
+var KIND = { call: ['#e02a1b', '#ffffff'], bill: ['#8b3fd1', '#ffffff'], order: ['#ffc400', '#0b0f14'], going: ['#1a8a4a', '#ffffff'] };
+var BUILD = null, st = null, plan = null, pv = '', shift = 0, W = 0, H = 0, sig = '', okAt = 0, fails = 0, online = true;
+function $(id) { return document.getElementById(id); }
+function esc(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function lang() { return st && st.board && TX[st.board.lang] ? st.board.lang : 'ru'; }
+function t(k) { return TX[lang()][k]; }
+function now() { return Date.now() + shift; } // часы сервера: у планшета после простоя время бывает сбито
+function hhmm(ts) { var d = new Date(ts + 7 * 3600e3); return ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2); } // Пхукет, UTC+7
+function short(x) { return String(x).replace(/^(стол|table|โต๊ะ|桌)\s+/i, ''); }
+function waited(at) {
+  var s = Math.max(0, Math.floor((now() - at) / 1000));
+  return t('wait') + ' ' + (s < 3600 ? Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2) : Math.floor(s / 3600) + ':' + ('0' + Math.floor(s / 60) % 60).slice(-2) + ' ' + t('h'));
+}
+
+// ---------- Размер текста: меряем настоящую ширину и берём самый большой, какой влезает
+var ctx = document.createElement('canvas').getContext('2d'), wide = {};
+function widthOf(text, b) {
+  var k = (b ? 'b' : 'x') + text;
+  if (wide[k] === undefined) { ctx.font = (b ? 700 : 900) + ' 100px ' + "Board, 'Roboto Condensed', 'Arial Narrow', 'Noto Sans Thai', sans-serif"; wide[k] = Math.max(1, ctx.measureText(text).width) / 100; }
+  return wide[k];
+}
+// tall — сколько высоты строки занимает сам знак: у цифр 0,7 (нет хвостов), у слов — с запасом
+function fit(text, w, h, b, tall) { return Math.floor(Math.min(h / (tall || 1.05), w / widthOf(text, b))); }
+var DIG = 0.72;
+function div(x, y, w, h, style, cls, inner) {
+  return '<div' + (cls ? ' class="' + cls + '"' : '') + ' style="left:' + Math.round(x) + 'px;top:' + Math.round(y) + 'px;width:' + Math.round(w) + 'px;height:' + Math.round(h) + 'px;' + style + '">' + (inner || '') + '</div>';
+}
+// цифры стоят по центру своей высоты: у шрифта сверху чуть больше воздуха
+function digits(x, y, w, h, text, cls) { var fs = fit(text, w, h, false, DIG); return div(x, y, w, h, 'font-size:' + fs + 'px;padding-top:' + Math.round(fs * 0.035) + 'px;', 'tx' + (cls || ''), esc(text)); }
+
+function look(c) {
+  if (c.who) return { bg: KIND.going[0], fg: KIND.going[1], label: t('going'), strong: false, calm: true };
+  var s = (now() - c.at) / 1000;
+  return { bg: KIND[c.kind][0], fg: KIND[c.kind][1], label: t(c.kind), strong: s < 10 || s >= 120, calm: c.kind === 'order' };
+}
+// Карточка вызова: номер, что нужно, сколько ждёт (или кто идёт)
+function tile(c, x, y, w, h, r, small) {
+  var L = look(c), p = Math.min(w, h) * 0.05, num = short(c.table), sub = c.who || waited(c.at), body;
+  var subHtml = c.who ? esc(c.who) : '<span class="wt" data-at="' + c.at + '">' + esc(sub) + '</span>';
+  var sample = c.who || t('wait') + (now() - c.at >= 36e5 ? ' 0:00 ' + t('h') : ' 00:00');
+  if (small) {
+    body = digits(p, p, w - 2 * p, h * 0.66, num) + div(p, h * 0.72, w - 2 * p, h * 0.22, 'font-size:' + fit(L.label, w - 2 * p, h * 0.2) + 'px;', 'tx', esc(L.label));
+  } else if (w / h >= 1.25) {
+    var lw = w * 0.34, dw = w - lw - 3 * p, ls = fit(L.label, lw, h * 0.24), ss = fit(sample, lw, h * 0.15, true), top = (h - ls * 1.05 - ss * 1.15) / 2;
+    body = digits(p, p, dw, h - 2 * p, num) + div(dw + 2 * p, top, lw, ls * 1.05, 'font-size:' + ls + 'px;', 'tx l', esc(L.label)) + div(dw + 2 * p, top + ls * 1.12, lw, ss * 1.1, 'font-size:' + ss + 'px;', 'tx l b', subHtml);
+  } else {
+    var l2 = fit(L.label, w - 2 * p, h * 0.2), s2 = fit(sample, w - 2 * p, h * 0.12, true), dh = h - 4 * p - l2 * 1.05 - s2 * 1.1;
+    var fs = fit(num, w - 2 * p, dh, false, DIG), used = Math.min(dh, fs * DIG), y0 = (h - used - 1.6 * p - l2 * 1.05 - s2 * 1.1) / 2;
+    body = digits(p, y0, w - 2 * p, used, num) + div(p, y0 + used + 1.6 * p, w - 2 * p, l2 * 1.05, 'font-size:' + l2 + 'px;', 'tx', esc(L.label)) +
+      div(p, y0 + used + 1.6 * p + l2 * 1.05, w - 2 * p, s2 * 1.1, 'font-size:' + s2 + 'px;', 'tx b', subHtml);
+  }
+  var round = 'overflow:hidden;border-radius:' + (r || 0) + 'px;';
+  return div(x, y, w, h, round + 'background:' + L.bg + ';color:' + L.fg + ';', '', (L.strong || L.calm ? '' : '<div class="dim"></div>') + body) +
+    (L.strong ? div(x, y, w, h, round + 'background:' + L.fg + ';color:' + L.bg + ';', 'inv', body) : '');
+}
+
+// ---------- Схема зала: все зоны на одном экране; раскладываем зоны так, чтобы столы вышли покрупнее
+// Пустые ряды и колонки между столами ужимаем вдвое: расположение то же, а столы крупнее
+function axis(all, p, len) {
+  var i, k, used = {}, max = 0, min = 1e9, at = {}, pos = 0;
+  for (i = 0; i < all.length; i++) { min = Math.min(min, all[i][p]); for (k = 0; k < all[i][len]; k++) { used[all[i][p] + k] = 1; max = Math.max(max, all[i][p] + k + 1); } }
+  for (i = min; i <= max; i++) { at[i] = pos; pos += used[i] ? 1 : 0.45; }
+  return { size: at[max], put: function (o) { return { a: at[o[p]], l: at[o[p] + o[len]] - at[o[p]] }; } };
+}
+function zoneBox(z) {
+  var all = z.tables.concat(z.decor || []), ax = axis(all, 'x', 'w'), ay = axis(all, 'y', 'h');
+  return { w: ax.size, h: ay.size, z: z, box: function (o) { var x = ax.put(o), y = ay.put(o); return { x: x.a, w: x.l, y: y.a, h: y.l }; } };
+}
+function mapHtml(x, y, w, h, calls) {
+  var zs = plan.zones.map(zoneBox), n = zs.length, head = n > 1 ? 0.55 : 0, best = null, i, j;
+  for (var per = 1; per <= n; per++) {
+    var rows = [], tw = 0, th = 0;
+    for (i = 0; i < n; i += per) {
+      var row = zs.slice(i, i + per), rw = 0, rh = 0;
+      for (j = 0; j < row.length; j++) { rw += row[j].w + (j ? 0.7 : 0); rh = Math.max(rh, row[j].h + head); }
+      rows.push({ list: row, w: rw, h: rh }); tw = Math.max(tw, rw); th += rh + (i ? 0.35 : 0);
+    }
+    var u = Math.min(w / (tw + 0.35), h / (th + 0.35));
+    if (!best || u > best.u) best = { u: u, rows: rows, w: tw, h: th };
+  }
+  var U = Math.min(best.u, H * 0.24), by = {}, html = '', top = '', cy = y + (h - best.h * U) / 2;
+  for (i = 0; i < calls.length; i++) by[calls[i].table] = calls[i];
+  best.rows.forEach(function (row) {
+    var cx = x + (w - row.w * U) / 2;
+    row.list.forEach(function (b) {
+      if (head) html += div(cx, cy, b.w * U, head * U * 0.9, 'color:#93a1b0;font-size:' + fit(b.z.name, b.w * U, U * 0.38, true) + 'px;', 'tx l b', esc(b.z.name));
+      var ox = cx, oy = cy + head * U, m = U * 0.07;
+      (b.z.decor || []).forEach(function (d) {
+        var q = b.box(d), dw = q.w * U - 2 * m, dh = q.h * U - 2 * m, k = { ru: 0, en: 1, th: 2 }[lang()], text = d.key && DECOR[d.key] ? DECOR[d.key][k] : (d.tr && d.tr[lang()]) || d.text;
+        html += div(ox + q.x * U + m, oy + q.y * U + m, dw, dh, (d.kind === 'table' ? 'border:2px dashed #37434f;color:#5b6978;' : 'background:#1a222c;color:#93a1b0;') + 'border-radius:' + (d.sh === 'rd' ? '50%' : Math.round(U * 0.12) + 'px') + ';font-size:' + fit(text, dw * 0.86, Math.min(dh * 0.6, U * 0.4), true) + 'px;', 'tx b', esc(text));
+      });
+      b.z.tables.forEach(function (tb) {
+        var q = b.box(tb), c = by[tb.t], g = c ? U * 0.14 : 0, tx = ox + q.x * U + m - g, ty = oy + q.y * U + m - g, s1 = q.w * U - 2 * m + 2 * g, s2 = q.h * U - 2 * m + 2 * g, num = short(tb.t), rd = tb.sh === 'rd';
+        var rad = 'border-radius:' + (rd ? '50%' : Math.round(U * 0.14) + 'px') + ';';
+        if (!c) {
+          var f0 = fit(num, s1 * (rd ? 0.66 : 0.76), s2 * 0.56, false, DIG);
+          html += div(tx, ty, s1, s2, rad + 'border:' + Math.max(2, Math.round(U * 0.03)) + 'px solid #4a5866;color:#c3ced9;font-size:' + f0 + 'px;padding-top:' + Math.round(f0 * 0.035) + 'px;', 'tx', esc(num));
+          return;
+        }
+        var L = look(c), inner = digits(s1 * (rd ? 0.12 : 0.06), s2 * 0.12, s1 * (rd ? 0.76 : 0.88), s2 * 0.76, num);
+        top += div(tx, ty, s1, s2, 'overflow:hidden;' + rad + 'background:' + L.bg + ';color:' + L.fg + ';', '', (L.strong || L.calm ? '' : '<div class="dim"></div>') + inner) +
+          (L.strong ? div(tx, ty, s1, s2, 'overflow:hidden;' + rad + 'background:' + L.fg + ';color:' + L.bg + ';', 'inv', inner) : '');
+      });
+      cx += (b.w + 0.7) * U;
+    });
+    cy += (row.h + 0.35) * U;
+  });
+  return html + top;
+}
+function onPlan(tb) { return plan.zones.some(function (z) { return z.tables.some(function (x) { return x.t === tb; }); }); }
+// ряд карточек поменьше: следующие вызовы и столы, которых нет на схеме
+function strip(list, x, y, w, h) {
+  var g = W * 0.01, vert = h > w, max = Math.max(1, Math.min(4, Math.round((vert ? h / w : w / h) / 0.75))), show = list.length > max ? list.slice(0, max - 1) : list, cells = list.length > max ? max : list.length, html = '';
+  if (list.length > max && max === 1) show = list.slice(0, 1);
+  var cw = vert ? w : (w - g * (cells - 1)) / cells, ch = vert ? (h - g * (cells - 1)) / cells : h;
+  if (!vert) cw = Math.min(cw, h * 1.6);
+  show.forEach(function (c, i) { html += tile(c, x + (vert ? 0 : i * (cw + g)), y + (vert ? i * (ch + g) : 0), cw, ch, H * 0.025, true); });
+  if (list.length > show.length) {
+    var k = show.length, n = '+' + (list.length - k), mx = x + (vert ? 0 : k * (cw + g)), my = y + (vert ? k * (ch + g) : 0);
+    html += div(mx, my, cw, ch, 'background:#2b3846;border-radius:' + H * 0.025 + 'px;', '', digits(cw * 0.05, ch * 0.05, cw * 0.9, ch * 0.62, n) + div(0, ch * 0.72, cw, ch * 0.22, 'font-size:' + fit(t('more'), cw * 0.9, ch * 0.2) + 'px;', 'tx', esc(t('more'))));
+  }
+  return html;
+}
+
+// «ЕЩЁ 3 18 +2» — строка с остальными зовущими столами, каждый своим цветом
+function others(list, x, y, w, h) {
+  var fs = h * 0.62, cx = x + fs * 0.4, html = div(cx, y, widthOf(t('more')) * fs + 4, h, 'font-size:' + fs + 'px;', 'tx l', esc(t('more')));
+  cx += widthOf(t('more')) * fs + fs * 0.5;
+  for (var i = 0; i < list.length; i++) {
+    var num = short(list[i].table), nw = Math.max(1, widthOf(num)) * fs + fs * 0.5, L = look(list[i]);
+    if (i < list.length - 1 && cx + nw + fs * 2.4 > x + w) { html += div(cx, y, fs * 2, h, 'font-size:' + fs + 'px;', 'tx l', '+' + (list.length - i)); break; }
+    html += div(cx, y + h * 0.08, nw, h * 0.84, 'background:' + L.bg + ';color:' + L.fg + ';border-radius:' + h * 0.16 + 'px;font-size:' + fs + 'px;', 'tx', esc(num));
+    cx += nw + fs * 0.25;
+  }
+  return html;
+}
+
+// ---------- Экран
+function viewOf() {
+  var has = plan && plan.zones.length, v = st.board.view || (has ? 'both' : 'digits');
+  return has ? v : 'digits';
+}
+function place() {
+  var iw = window.innerWidth, ih = window.innerHeight, tall = ih > iw, b = (st && st.board) || {}, side = b.dir === 'v' ? !tall && iw !== ih : tall, rot = (side ? 90 : 0) + (b.flip ? 180 : 0);
+  W = side ? ih : iw; H = side ? iw : ih;
+  var s = $('stage').style;
+  s.width = W + 'px'; s.height = H + 'px'; s.marginLeft = -W / 2 + 'px'; s.marginTop = -H / 2 + 'px';
+  s.webkitTransform = s.transform = rot ? 'rotate(' + rot + 'deg)' : 'none';
+}
+function render() {
+  if (!st || !st.board) return;
+  place();
+  var calls = st.calls, v = viewOf(), key = [W, H, v, lang(), pv, JSON.stringify(st.board), calls.map(function (c) { return c.id + c.kind + (c.who || '') + (look(c).strong ? '!' : '') + (now() - c.at >= 36e5 ? 'h' : ''); }).join()].join('|');
+  if (key !== sig) {
+    sig = key;
+    var html = '', n = calls.length, g = W * 0.006, land = W >= H;
+    if (!n && v !== 'map') {
+      var cs = fit('00:00', W * 0.92, H * (land ? 0.62 : 0.4), false, DIG), ls = fit(t('calm'), W * 0.7, H * 0.12, true), ch = cs * DIG, y0 = (H - ch - ls * 1.6) / 2;
+      html = div(0, y0, W, ch, 'color:#e8edf2;font-size:' + cs + 'px;padding-top:' + Math.round(cs * 0.035) + 'px;', 'tx clk', hhmm(now())) +
+        div(0, y0 + ch + ls * 0.6, W, ls, 'color:#45d07f;font-size:' + ls + 'px;', 'tx b', '<span style="width:.55em;height:.55em;border-radius:50%;background:#45d07f;margin-right:.3em"></span>' + esc(t('calm')));
+    } else if (v === 'digits') {
+      if (n === 1) html = tile(calls[0], 0, 0, W, H);
+      else if (n === 2) html = land ? tile(calls[0], 0, 0, W / 2 - g / 2, H) + tile(calls[1], W / 2 + g / 2, 0, W / 2 - g / 2, H) : tile(calls[0], 0, 0, W, H / 2 - g / 2) + tile(calls[1], 0, H / 2 + g / 2, W, H / 2 - g / 2);
+      else {
+        // больше четырёх — остальные номера строкой внизу
+        var bar = n > 4 ? H * (land ? 0.13 : 0.08) : 0, FH = H - bar, hw = W / 2 - g / 2, hh = FH / 2 - g / 2, x2 = W / 2 + g / 2, y2 = FH / 2 + g / 2;
+        if (n === 3) html = land ? tile(calls[0], 0, 0, hw, H) + tile(calls[1], x2, 0, hw, hh) + tile(calls[2], x2, y2, hw, hh) : tile(calls[0], 0, 0, W, hh) + tile(calls[1], 0, y2, hw, hh) + tile(calls[2], x2, y2, hw, hh);
+        else {
+          html = tile(calls[0], 0, 0, hw, hh) + tile(calls[1], x2, 0, hw, hh) + tile(calls[2], 0, y2, hw, hh) + tile(calls[3], x2, y2, hw, hh);
+          if (n > 4) html += others(calls.slice(4), 0, FH + g, W, bar - g);
+        }
+      }
+    } else if (v === 'both') {
+      var rest = calls.slice(1), pad = W * 0.02;
+      if (land) {
+        var lw = W * 0.44, sh = rest.length ? H * 0.34 : 0;
+        html = tile(calls[0], 0, 0, lw, H) + mapHtml(lw + pad, pad, W - lw - 2 * pad, H - sh - 2 * pad, calls) + (rest.length ? strip(rest, lw + pad, H - sh - pad * 0.5, W - lw - 2 * pad, sh) : '');
+      } else {
+        var th = H * 0.4, s3 = rest.length ? H * 0.17 : 0;
+        html = tile(calls[0], 0, 0, W, th) + mapHtml(pad, th + pad, W - 2 * pad, H - th - s3 - 2 * pad, calls) + (rest.length ? strip(rest, pad, H - s3 - pad * 0.5, W - 2 * pad, s3) : '');
+      }
+    } else {
+      // только схема: внизу — что значат цвета и часы; вызовы столов, которых нет на схеме, — карточками справа (или снизу)
+      var out = calls.filter(function (c) { return !onPlan(c.table); }), p2 = W * 0.02, k = st.board.kinds, leg = [];
+      if (k.call) leg.push([t('lCall'), KIND.call[0]]); if (k.bill) leg.push([t('lBill'), KIND.bill[0]]); if (k.order) leg.push([t('lOrder'), KIND.order[0]]); leg.push([t('lGoing'), KIND.going[0]]);
+      var sum = 2.6, li; for (li = 0; li < leg.length; li++) sum += widthOf(leg[li][0], true) + 1.9;
+      var fs = Math.min(H * 0.06, (W - 2 * p2) / sum), lh = fs * 1.6, ow = out.length && land ? W * 0.22 : 0, oh = out.length && !land ? H * 0.17 : 0, lx = p2;
+      html = mapHtml(p2, p2, W - 2 * p2 - ow, H - lh - oh - 1.5 * p2, calls) + (out.length ? land ? strip(out, W - ow, p2, ow - p2, H - lh - 2 * p2) : strip(out, p2, H - lh - oh - p2, W - 2 * p2, oh) : '');
+      for (li = 0; li < leg.length; li++) {
+        html += div(lx, H - lh, fs * 0.9, fs * 0.9, 'background:' + leg[li][1] + ';border-radius:' + fs * 0.2 + 'px;margin-top:' + fs * 0.05 + 'px;') + div(lx + fs * 1.15, H - lh, widthOf(leg[li][0], true) * fs + 4, fs, 'font-size:' + fs + 'px;', 'tx l b', esc(leg[li][0]));
+        lx += (widthOf(leg[li][0], true) + 1.9) * fs;
+      }
+      html += div(W - p2 - fs * 2.6, H - lh, fs * 2.6, fs, 'font-size:' + fs * 1.1 + 'px;justify-content:flex-end;', 'tx clk', hhmm(now()));
+    }
+    $('scr').innerHTML = html;
+  }
+  var i, w = $('scr').querySelectorAll('.wt'), c = $('scr').querySelectorAll('.clk');
+  for (i = 0; i < w.length; i++) { var x = waited(Number(w[i].getAttribute('data-at'))); if (w[i].textContent !== x) w[i].textContent = x; }
+  for (i = 0; i < c.length; i++) { var y = hhmm(now()); if (c[i].textContent !== y) c[i].textContent = y; }
+}
+
+// ---------- Звук: у вызова, счёта и заказа — свой; повторяется, пока кто-нибудь не нажмёт «Иду»
+var ac = null, rung = {}, rangAt = 0;
+function audio() {
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') { var p = ac.resume(); if (p && p.then) p.then(tapHint, function () {}); } } catch (e) { /* звука нет */ }
+  return !!ac && ac.state === 'running';
+}
+function tapHint() { var need = st && st.board && st.board.sound !== 'off' && (!ac || ac.state !== 'running'); $('tap').style.display = need ? 'block' : 'none'; if (need) $('tap').textContent = t('tap'); }
+var TUNE = { call: [[1760, 0], [1319, 0.22], [1760, 0.6], [1319, 0.82], [1760, 1.2], [1319, 1.42]], bill: [[1319, 0], [1568, 0.18], [2093, 0.36], [1319, 0.9], [1568, 1.08], [2093, 1.26]], order: [[2093, 0], [2093, 0.16], [2093, 0.32], [2093, 0.8], [2093, 0.96], [2093, 1.12]] };
+function ring(kind) {
+  if (!st || st.board.sound === 'off' || !audio()) return;
+  var vol = st.board.sound === 'soft' ? 0.22 : 1, out = ac.createDynamicsCompressor(), at = ac.currentTime + 0.05;
+  out.threshold.value = -18; out.ratio.value = 12; out.connect(ac.destination);
+  TUNE[kind].forEach(function (n) {
+    // основной тон и обертон: так маленький динамик звучит громче
+    [['triangle', 1, 0.9], ['square', 1, 0.22], ['sine', 2, 0.35]].forEach(function (x) {
+      var o = ac.createOscillator(), g = ac.createGain(), s = at + n[1];
+      o.type = x[0]; o.frequency.value = n[0] * x[1];
+      g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(x[2] * vol, s + 0.012); g.gain.exponentialRampToValueAtTime(0.0008, s + 0.3);
+      o.connect(g); g.connect(out); o.start(s); o.stop(s + 0.32);
+    });
+  });
+  rangAt = Date.now();
+}
+function sounds() {
+  if (!st || !st.board) return;
+  var RANK = ['call', 'bill', 'order'], wait = st.calls.filter(function (c) { return !c.who && !c.quiet; }), fresh = wait.filter(function (c) { return !rung[c.id]; }), keep = {};
+  wait.forEach(function (c) { keep[c.id] = 1; });
+  rung = keep;
+  if (!wait.length) return;
+  var pickKind = function (l) { return RANK.filter(function (k) { return l.some(function (c) { return c.kind === k; }); })[0]; };
+  if (fresh.length) { ring(pickKind(fresh)); return; }
+  var young = wait.some(function (c) { return now() - c.at < 5 * 60e3; });
+  if (Date.now() - rangAt > (young ? 10000 : 30000)) ring(pickKind(wait));
+}
+
+// ---------- Связь с сервером
+var busy = 0;
+function load() {
+  if (busy && Date.now() - busy < 9000) return;
+  var my = busy = Date.now(), x = new XMLHttpRequest(), end = function (s) {
+    if (busy !== my) return;
+    busy = 0;
+    if (s) got(s); else { fails++; netState(); }
+  };
+  x.open('GET', '/api/board/state?d=' + encodeURIComponent(D) + (VIEW ? '&view=1' : '') + (pv ? '&pv=' + encodeURIComponent(pv) : ''));
+  x.timeout = 8000;
+  x.onload = function () { var j = null; try { j = JSON.parse(x.responseText); } catch (e) { /* не наш ответ */ } end(x.status === 200 && j && !j.error ? j : null); };
+  x.onerror = x.ontimeout = function () { end(null); };
+  x.send();
+}
+function netState() {
+  online = fails < 3;
+  $('net').style.display = online ? 'none' : 'block';
+  if (!online) $('net').textContent = '📡 ' + t('net').replace('{t}', okAt ? hhmm(okAt) : '—');
+}
+function got(s) {
+  fails = 0;
+  if (s.mode === 'guest') { location.replace('/guest/?d=' + encodeURIComponent(D) + (VIEW ? '&view=1' : '')); return; } // планшет снова стоит на столе
+  if (s.now) shift = s.now - Date.now();
+  okAt = now();
+  netState();
+  $('msg').style.display = s.unassigned ? 'flex' : 'none';
+  if (s.unassigned) { st = null; sig = ''; $('scr').innerHTML = ''; place(); $('msg').innerHTML = esc(TX.ru.none) + '<br>' + esc(TX.en.none) + '<br>' + esc(D); return; }
+  // вышла новая версия — перезагружаемся, когда никто не зовёт и не открыто окно настройки
+  if (BUILD && s.build !== BUILD && !s.calls.length && !JetSetup.isOpen()) { location.reload(); return; }
+  BUILD = BUILD || s.build;
+  if (s.plan) { plan = s.plan; pv = s.pv; }
+  st = s;
+  $('test').style.display = s.instance === 'test' ? 'block' : 'none';
+  render(); sounds(); tapHint();
+}
+
+// ---------- Касание: первое — включить звук (если браузер его не дал), дальше — окно «Табло» с настройкой
+var infoTimer = null;
+function closeInfo() { clearTimeout(infoTimer); $('info').style.display = 'none'; }
+function openInfo() {
+  $('info').innerHTML = '<div class="b"><b>' + esc(t('board')) + '</b><br>' + esc(st.restaurant.name) + '<br>' + esc(t('dev')) + ' ' + esc(D) + ' · ' + esc(t('ver')) + ' ' + esc(st.version) + ' · ' + esc(t(online ? 'on' : 'off')) +
+    (VIEW ? '' : '<button data-set="1">⚙ ' + esc(JetSetup.label(lang())) + '</button>') + '<button class="c">' + esc(t('close')) + '</button></div>';
+  $('info').style.display = 'block';
+  clearTimeout(infoTimer); infoTimer = setTimeout(closeInfo, 20000);
+}
+$('stage').addEventListener('click', function (e) {
+  var mute = $('tap').style.display === 'block';
+  audio(); tapHint();
+  if (mute || !st) return;
+  if ($('info').style.display !== 'block') { openInfo(); return; }
+  if (e.target.getAttribute('data-set')) {
+    closeInfo();
+    JetSetup.open({ host: $('stage'), d: D, lang: lang(), onDone: function (j) {
+      if (/\/guest\//.test(j.url || '')) { location.replace('/guest/?d=' + encodeURIComponent(D)); return; }
+      load();
+      setTimeout(function () { ring('call'); }, 700); // послушать громкость
+    } });
+    return;
+  }
+  if (e.target === $('info') || e.target.className === 'c') closeInfo();
+});
+
+window.addEventListener('resize', render);
+// шрифт догрузился — размеры считаем заново
+if (document.fonts && document.fonts.load) {
+  ['700 100px Board', '900 100px Board'].forEach(function (f) { document.fonts.load(f, '0Ж').then(function () { wide = {}; sig = ''; render(); }, function () {}); });
+}
+function wake() { try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); } catch (e) { /* нет — и ладно */ } }
+document.addEventListener('visibilitychange', function () { if (!document.hidden) { wake(); load(); } });
+place(); wake(); audio(); load();
+setInterval(load, 2000);
+setInterval(function () { render(); sounds(); }, 1000);
+</script>
+</body>
+</html>

@@ -390,6 +390,8 @@
   #info input { display: block; width: 100%; box-sizing: border-box; font-size: 3.8vw; padding: 2.4vw; border-radius: 2vw; border: 1px solid var(--line); margin: 1.5vw 0; background: var(--bg); color: var(--ink); }
   #info .send { width: 100%; border: 0; border-radius: 2vw; padding: 3vw; font-size: 4vw; font-weight: 700; background: var(--accent); color: var(--accent-ink); margin-top: 1vw; }
   #info .lerr { color: #c62828; font-size: 3.2vw; min-height: 3.6vw; }
+  #info .iset { display: block; width: 100%; margin-top: 4vw; border: 1px solid var(--line); border-radius: 2vw; padding: 2.4vw; font-size: 3.4vw; background: none; color: var(--muted); }
+  #info.typing .iset { display: none; }
   #info .msg { font-size: 4.4vw; text-align: center; padding: 5vw 3vw; line-height: 1.35; }
   /* пока вводят имя или телефон: экранная клавиатура закрывает низ экрана (планшет во весь экран, страница не сжимается) —
      окно поднимаем к верху и прячем всё, кроме формы, чтобы кнопка «Отправить» была над клавиатурой */
@@ -436,6 +438,7 @@
 <script src="/vendor/qrcode.js"></script>
 <script src="/vendor/arrows.js"></script>
 <script src="/vendor/menucats.js"></script>
+<script src="/vendor/setup.js"></script>
 <script>
 var T = {
   en: { callSoon: 'The waiter already knows about your call', callLock: 'The call is already sent — the waiter will come to you', orderFail: 'The order was not accepted. Please call the waiter', armBtn: 'Tap again', armCall: 'Tap again to call the waiter', armCancel: 'Tap again to cancel the call', infoSys: 'Digital waiter assistant — the JET MEDIA system', infoJoin: 'Connect your restaurant', infoJoinHint: 'Leave your name and phone — we will call you back.', infoSend: 'Send', infoThanks: 'Thank you! We will call you soon.', infoDevice: 'Device', infoVersion: 'Version', infoOnline: 'online', infoOffline: 'no connection', stConfirmed: 'confirmed', stCooking: 'being prepared', stReady: '✅ ready — on its way', stServed: '🍽 Served · enjoy your meal', stPaid: '✓ Order paid · thank you!', mSearch: 'Search: soup, shrimp, #spicy…', mSearchShort: 'Search', mFound: 'found', mNone: 'Nothing found — ask the waiter, they will help 🙂', mg_food: 'Kitchen', mg_bar: 'Bar', mg_sweet: 'Sweets', ostPending: '⏳ Waiting for the waiter to confirm', ostCooking: '🍳 Your order is being prepared · {m} min', ostVoid: '✕ Order cancelled', ostReady: '✅ Ready — on its way to you', phoneOrder: 'Order from phone', qrTitle: 'Order from your phone', qrText: 'Scan with your phone camera — browse the menu and order yourselves. Everyone at the table can join.', qrHint: 'Several of you? Everyone can order from their own phone', phonesOn: 'Phones connected', joinHi: 'Welcome!', joinName: 'What is your name? (optional — the waiter will see it)', joinGo: 'Continue', joinSkip: 'Skip', you: 'you', guest: 'Guest', billAsk: 'Which bill?', myBill: 'My bill', tableBill: 'Bill for the whole table', byGuests: 'By guests', ended: 'The visit at this table is over. To order, scan the QR code on the tablet at your table.', phoneOff: 'This phone was disconnected from the table. To order, scan the QR code on the tablet at your table.', callOn: '🔔 Waiter called', billOn: '🧾 Bill requested', orderOn: '🍽 Order sent to the waiter', comingBar: '🤵 The waiter is on the way to you', whyQ: 'Why cancel?', whyCame: 'The waiter came', whyCameBill: 'Bill already brought', whyWaited: 'Waited too long', whyNo: 'No longer needed', whyMistake: 'Pressed by mistake', whyThanks: 'Thank you!', priceAsk: 'Price from the waiter', priceFrom: 'from {p}', pickRange: 'choose {a}–{b}', viewTag: 'PREVIEW', pmore: 'More: {g}', pickRemind: 'Anything to add? Choose “{g}” or tap “Add” again', viewNote: 'Preview — orders and calls are not sent', pickN: 'choose {a}', pickMax: 'You can choose up to {n}', pickNeed: 'Please choose at least {n} in “{g}”', pickOne: 'Please choose: {g}', upTestTag: 'Suggestion check until {t}', upNewGuest: 'New guest', pickUpTo: 'up to {a}', topupHint: 'priced by the most expensive choice', upDefault: 'Goes great with this', upTogether: 'Often ordered together', upSheetT: 'Anything else for your order?', upSend: 'Send order', upBack: '← Back to order', upNo: 'No, thanks', askBtn: '🙋 Ask the waiter', askHint: 'To order, please ask a staff member', askSent: 'The waiter is on the way', codeL: 'Code', cancelCall: '✕ Cancel call', cancelBill: '✕ Cancel bill request', cancelled: 'Call cancelled', leadName: 'Your name', leadPhone: 'Phone', leadBad: 'Please enter your phone number', orderByPromo: 'Order this offer', orderPromo: 'Order', table: 'Table', call: 'Call waiter', bill: 'Bill, please', cart: 'Order', send: 'Send to waiter', empty: 'Your order is empty', total: 'Total',
@@ -690,6 +693,7 @@ function load() {
 
 function onState(s) {
     if (PHONE && (s.ended || s.join)) return phoneGate(s);
+    if (s.mode === 'board') { location.replace('/board/?d=' + encodeURIComponent(D) + (VIEW ? '&view=1' : '')); return; } // планшет назначили табло
     if (s.unassigned) {
       show('app', false); show('msg', true);
       $('msg').innerHTML = 'JET MEDIA<br>Устройство не привязано к столу<br>Device is not assigned to a table<br><small>' + esc(D) + '</small>';
@@ -2244,9 +2248,18 @@ function openInfo() {
     '<div class="ijoin" id="iJoin"><b>' + t('infoJoin') + '</b><small>' + t('infoJoinHint') + '</small>' +
     '<input id="iName" placeholder="' + esc(t('leadName')) + '" autocomplete="off" maxlength="60" enterkeyhint="next">' +
     '<input id="iPhone" type="tel" inputmode="tel" placeholder="' + esc(t('leadPhone')) + '" autocomplete="off" maxlength="25" enterkeyhint="send">' +
-    '<div class="lerr" id="iErr"></div><button class="send" data-isend="1">' + t('infoSend') + '</button></div></div>';
+    '<div class="lerr" id="iErr"></div><button class="send" data-isend="1">' + t('infoSend') + '</button></div>' +
+    (VIEW || !window.JetSetup ? '' : '<button class="iset" data-iset="1">⚙ ' + esc(JetSetup.label(lang)) + '</button>') + '</div>';
   $('info').className = 'show';
   infoArm();
+}
+// «Настройка планшета»: PIN менеджера → номер стола или табло (экран вызовов для зала)
+function openSetup() {
+  closeInfo();
+  JetSetup.open({ d: D, lang: lang, onDone: function (j) {
+    if (/\/board\//.test(j.url || '')) location.replace('/board/?d=' + encodeURIComponent(D)); else location.reload();
+  } });
+  holdUntil = Math.max(holdUntil, Date.now() + 91000); // пока настраивают, заставка не выходит поверх
 }
 function closeInfo() {
   clearTimeout(infoTimer);
@@ -2435,6 +2448,7 @@ document.addEventListener('click', function (e) {
     var ib = e.target.closest('button');
     if ((e.target.id === 'info' && infoBg) || (ib && ib.dataset.iclose)) closeInfo();
     else if (ib && ib.dataset.isend) sendInfo();
+    else if (ib && ib.dataset.iset) openSetup();
     else infoArm();
     return;
   }

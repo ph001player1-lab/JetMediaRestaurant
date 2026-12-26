@@ -488,8 +488,9 @@ document.querySelectorAll('nav button[data-tab]').forEach((b) => (b.onclick = ()
 
 function placeOptions(d) {
   return '<option value="">— не привязано —</option>' + rests.map((r) => `<optgroup label="${esc(r.name)}">${
-    `<option value="${esc(r.id)}|entrance" ${d.restaurantId === r.id && d.role === 'entrance' ? 'selected' : ''}>${esc(r.name)} · вход</option>`
-    + (r.tables || []).map((t) => `<option value="${esc(r.id)}|${esc(t)}" ${d.restaurantId === r.id && d.role !== 'entrance' && d.table === t ? 'selected' : ''}>${esc(r.name)} · ${esc(/^\d+$/.test(t) ? 'стол ' + t : t)}</option>`).join('')
+    `<option value="${esc(r.id)}|entrance" ${d.restaurantId === r.id && d.role === 'entrance' ? 'selected' : ''}>${esc(r.name)} · вход</option>
+      <option value="${esc(r.id)}|board" ${d.restaurantId === r.id && d.role === 'board' ? 'selected' : ''}>${esc(r.name)} · табло (экран вызовов)</option>`
+    + (r.tables || []).map((t) => `<option value="${esc(r.id)}|${esc(t)}" ${d.restaurantId === r.id && d.table === t ? 'selected' : ''}>${esc(r.name)} · ${esc(/^\d+$/.test(t) ? 'стол ' + t : t)}</option>`).join('')
   }</optgroup>`).join('');
 }
 
@@ -526,7 +527,7 @@ async function loadDevices() {
 // Фильтры и сортировка списка устройств; выбор запоминается в этом браузере
 const placeOf = (d) => {
   const r = rests.find((x) => x.id === d.restaurantId);
-  return { rest: r ? r.name : '', spot: !r ? '' : d.role === 'entrance' ? 'вход' : d.table || '' };
+  return { rest: r ? r.name : '', spot: !r ? '' : d.role === 'entrance' ? 'вход' : d.role === 'board' ? 'табло' : d.table || '' };
 };
 function fillRestFilter() {
   const v = $('fRest').value || localStorage.fRest || '';
@@ -641,7 +642,7 @@ function deviceRow(d, i) {
         ${d.showRest ? `<br><small style="color:#1e88e5">👁 показывает «${esc(rests.find((r) => r.id === d.showRest)?.name || '')}» — просмотр, заказы и вызовы не уходят</small>` : ''}</td>
       <td>${new Date(d.lastSeen).toLocaleString()}</td>
       <td>
-        ${d.table || d.role === 'entrance' || d.showRest ? `<button onclick="window.open('/guest/?d=' + encodeURIComponent(devices[${i}].id) + '&view=1', '_blank')" title="Открыть страницу этого планшета в браузере в режиме просмотра: заказы и вызовы не уходят, показы не считаются">👁 Просмотр</button>` : ''}
+        ${d.table || d.role === 'entrance' || d.role === 'board' || d.showRest ? `<button onclick="window.open('/${d.role === 'board' && !d.showRest ? 'board' : 'guest'}/?d=' + encodeURIComponent(devices[${i}].id) + '&view=1', '_blank')" title="Открыть страницу этого планшета в браузере в режиме просмотра: заказы и вызовы не уходят, показы не считаются">👁 Просмотр</button>` : ''}
         <button onclick="send(${i}, 'url')">Страница</button>
         <button onclick="send(${i}, 'reload')">Обновить страницу</button>
         <button onclick="send(${i}, 'reboot')">Перезагрузить</button>
