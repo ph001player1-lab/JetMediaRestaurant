@@ -82,7 +82,8 @@ function summary(ev) {
 }
 
 // Заказ в статистике — каким он стал в итоге: правки официанта меняют сумму и блюда; отменённый или отклонённый
-// заказ не считается (в журнале визитов остаётся как «order_void»). Исходный вид — в _items/_total для журнала
+// заказ не считается (в журнале визитов остаётся как «order_void»). «Пробил через кассу» (till) — считается: гость его
+// получил, просто мимо приложения. Исходный вид — в _items/_total для журнала
 function finalOrders(ev0) {
   // «↩ Отменить» официанта: события отменённого действия не считаются
   const undone = new Set(ev0.filter((e) => e.k === 'undo').flatMap((e) => (e.acts || []).map((x) => `${x.k}|${x.id}|${x.t}`)));
@@ -90,7 +91,7 @@ function finalOrders(ev0) {
   const last = {}, voided = new Set();
   for (const e of ev) {
     if (e.k === 'order_edit' && e.id && e.items) last[e.id] = e;
-    else if ((e.k === 'order_cancel' || e.k === 'order_reject') && e.id) voided.add(e.id);
+    else if ((e.k === 'order_cancel' || e.k === 'order_reject') && e.id && !e.till) voided.add(e.id);
   }
   return ev.map((e) => {
     if (e.k !== 'order' || (!voided.has(e.id) && !last[e.id])) return e;
@@ -119,8 +120,8 @@ function reaction(ev) {
     kitchenMed: median(kitchenMs), readyMed: median(readyMs), servedMed: median(servedMs), servedP90: p90(servedMs),
     servedNoKitchen: served.filter((e) => e.noKitchen).length,
     redo: ev.filter((e) => e.k === 'order_redo').length,
-    cancelled: ev.filter((e) => e.k === 'order_cancel').length,
-    cancelledSum: ev.filter((e) => e.k === 'order_cancel').reduce((s, e) => s + (e.total || 0), 0),
+    cancelled: ev.filter((e) => e.k === 'order_cancel' && !e.till).length,
+    cancelledSum: ev.filter((e) => e.k === 'order_cancel' && !e.till).reduce((s, e) => s + (e.total || 0), 0),
     reminders: ev.filter((e) => e.k === 'remind').length,
     unanswered: ev.filter((e) => e.k === 'call' && !acked.has(e.id)).length,
   };
@@ -184,12 +185,13 @@ function tableStats(ev) {
 }
 
 const dishName = (r, all = false) => {
-  const menu = new Map((r?.menu || []).map((i) => [i.id, i]));
+  // акция без строки в меню (только «позовите официанта») — её название из «Акций»
+  const menu = new Map([...(r?.promos || []).map((p) => [`promo-${p.id}`, { name: { ru: p.name || '—' } }]), ...(r?.menu || []).map((i) => [i.id, i])]);
   return (id) => { const m = menu.get(id); return !m ? id : all ? m.name : m.name.ru || m.name.en || Object.values(m.name)[0]; };
 };
 // Журнал визита: заказы и всё, что с ними делали (кто, когда, что добавили/убрали, переделка, отмена с причиной)
 const LOG_KINDS = new Set(['order', 'order_void', 'order_ack', 'order_edit', 'order_kitchen', 'order_ready', 'order_served', 'order_redo',
-  'order_cancel', 'order_reject', 'order_remove', 'paid', 'close', 'undo', 'call', 'call_ack', 'call_done', 'call_cancel', 'call_came', 'call_why', 'remind', 'forgotten']);
+  'order_cancel', 'order_reject', 'order_remove', 'paid', 'close', 'undo', 'call', 'call_ack', 'call_done', 'call_cancel', 'call_came', 'call_sold', 'call_why', 'remind', 'forgotten']);
 // Выбранное в группах меню по «блюдо|выбор» — названия вариантов акций («Наполеон») и цена
 const modsOf = (r) => new Map((r?.menu || []).flatMap((i) => (i.groups || []).flatMap((g) => (g.opts || []).map((o) => [`${i.id}|${o.id}`, o]))));
 // «Акция 1: Десерт» + выбранный вариант → «Акция 1: Десерт · Наполеон» (на всех языках названия)
@@ -212,7 +214,8 @@ function visitLog(events, name, mods) {
     out.push(x);
     if (e.k === 'remind') { Object.assign(x, { kind: e.kind, n: 1 }); continue; }
     if (e.k === 'forgotten') { x.kind = e.kind; if (e.type) x.type = e.type; continue; }
-    if (e.k.startsWith('call')) { if (e.type) x.type = e.type; if (e.guest) x.g = e.guest; if (e.ms != null && e.k !== 'call_done') x.ms = e.ms; if (e.why) x.why = e.why; }
+    if (e.k.startsWith('call')) { if (e.type) x.type = e.type; if (e.guest) x.g = e.guest; if (e.ms != null && e.k !== 'call_done') x.ms = e.ms; if (e.why) x.why = e.why;
+      if (e.saw) x.saw = e.saw.map(([id]) => name(id)); if (e.k === 'call_sold') x.yes = e.yes; }
     if (e.id) x.id = String(e.id).slice(-4);
     if (e.bn) x.bn = e.bn;
     if (e.k === 'order' || e.k === 'order_void') Object.assign(x, { items: lines(e._items || e.items), total: e._total ?? e.total, src: e.src || (e.phone ? 'phone' : 'tablet'), g: e.guest });
@@ -220,6 +223,7 @@ function visitLog(events, name, mods) {
     if (e.add?.length) x.add = e.add;
     if (e.del?.length) x.del = e.del;
     if (e.note) x.note = e.note;
+    if (e.till) x.till = 1;
     if (e.k === 'order_edit' || e.k === 'order_cancel' || e.k === 'paid') x.total = e.total;
     if (e.noKitchen) x.noKitchen = 1;
     if (e.k === 'undo') x.of = e.of;
@@ -316,7 +320,42 @@ function upsellStats(ev, r) {
 //   promo — акция, которую взяли из меню. Источник приходит с заказом (via: [блюдо, откуда, порций, цена]).
 // Убрали блюдо из заказа или отменили заказ — не считается. Заказы до этого учёта (без via) — оценкой (est): блюда карусели
 // и акции, блюда дня, принятые подсказки и советы — не больше этого (часть гости нашли в меню сами)
-const BOOST = ['slide', 'hint', 'av', 'day', 'promo'];
+//   waiter — гость увидел акцию или блюдо и позвал официанта, а тот подтвердил на планшете, что заказали (одна порция).
+const BOOST = ['slide', 'hint', 'av', 'day', 'promo', 'waiter'];
+// Вызовы официанта после акции или блюда (saw: [что, откуда, как, цена]). ok — заказали: официант ответил «Да» или сам внёс
+// это блюдо в приложение; остальные — «возможные»: заказ голосом видит только касса. Не считаем: вызов отменили, к нему никто
+// не подошёл, официант ответил «Нет», это же блюдо заказали с планшета. Одно блюдо за визит — один раз
+const SAW_RANK = { cart: 4, tap: 3, open: 3, advice: 2, screen: 1 }, SAW_GAP = 3 * 3600e3;
+function waiterSales(ev) {
+  const gone = new Set(), came = new Set(), sold = {}, at = {}, out = [];
+  for (const e of ev) {
+    if (e.k === 'call_cancel') gone.add(e.id);
+    else if (e.k === 'call_ack' || e.k === 'call_done' || e.k === 'call_came') came.add(e.id);
+    else if (e.k === 'call_sold') sold[e.id] = e.yes ? 1 : 0;
+  }
+  for (const e of ev) {
+    if (e.k === 'close') { delete at[e.table]; continue; }
+    const T = () => (at[e.table] ??= { seen: {}, had: {} });
+    if (e.k === 'order') {
+      for (const [id, , p] of e.items || []) {
+        const x = T().seen[id];
+        T().had[id] = e.t;
+        if (!x || e.t - x.e.t > SAW_GAP) continue;
+        if (e.src !== 'staff') x.drop = 1; else Object.assign(x, { ok: 1, no: 0, p });
+      }
+    }
+    if ((e.k !== 'call' && e.k !== 'call_again') || !e.saw || gone.has(e.id) || !came.has(e.id)) continue;
+    for (const [id, s, w, p] of e.saw) {
+      const x = T().seen[id], yes = sold[e.id];
+      if (e.t - (T().had[id] || 0) < SAW_GAP) continue; // уже заказали
+      if (x && e.t - x.e.t < SAW_GAP) {
+        if (yes) Object.assign(x, { ok: 1, no: 0 });
+        if (SAW_RANK[w] > SAW_RANK[x.w]) x.w = w;
+      } else out.push(T().seen[id] = { e, id, s, w, p: p || 0, ok: yes ? 1 : 0, no: yes === 0 ? 1 : 0 });
+    }
+  }
+  return out.filter((x) => !x.drop && !x.no);
+}
 function boostSales(ev, r, onSale, onOrder = () => {}) {
   const menu = new Map((r?.menu || []).map((i) => [i.id, i])), isPromo = (id) => String(id).startsWith('promo-');
   const lastAdd = {}, lastRec = {}; // для старых заказов: что добавили из подсказки и что советовал персонаж за этим столом
@@ -348,6 +387,7 @@ function boostSales(ev, r, onSale, onOrder = () => {}) {
     for (const [id, k, n, p] of e.via) take(id, k, n, p);
     for (const id of Object.keys(left)) if (isPromo(id)) take(id, 'promo', left[id], price[id]);
   }
+  for (const x of waiterSales(ev)) if (x.ok) onSale(x.e, x.id, 'waiter', 1, x.p, false);
 }
 const boostSum = (ev, r) => { const s = { sum: 0, est: 0 }; boostSales(ev, r, (e, id, k, q, p, est) => { s[est ? 'est' : 'sum'] += q * (p || 0); }); return s; };
 
@@ -358,6 +398,7 @@ function boostDays(ev, r, stats, days, devs) {
   const by = Object.fromEntries(days.map((d) => [d, { d, sum: 0, est: 0, qty: 0, orders: 0, guest: 0 }])), today = thDay();
   boostSales(ev, r, (e, id, k, q, p, est) => { const x = by[thDay(e.t)]; if (x) { x[est ? 'est' : 'sum'] += q * (p || 0); x.qty += q; } },
     (e) => { const x = by[thDay(e.t)]; if (x) { x.orders++; x.guest += e.total || 0; } });
+  for (const w of waiterSales(ev)) { const x = by[thDay(w.e.t)]; if (x && !w.ok) { x.may = (x.may || 0) + w.p; x.mayN = (x.mayN || 0) + 1; } }
   let list = days.filter((d) => d <= today).map((d) => ({ ...by[d], hours: +(((stats[`up|${r.id}|${d}`] || 0) * 15) / 3600).toFixed(1),
     tabs: devs.filter((x) => (stats[`dup|${x.id}|${d}`] || 0) >= 40).length }));
   const first = list.findIndex((x) => x.hours || x.orders); // до первого дня работы — не показываем
@@ -377,6 +418,7 @@ function boostStats(ev, r, stats, days, devs = [], prev = []) {
   let base = 0, since = 0;
   boostSales(ev, r, (e, id, k, q, p, est) => {
     const x = (dish[`${k}|${id}`] ??= { id, k, name: name(id), ...zero() });
+    if (k === 'waiter') base += p || 0; // заказ голосом — тоже заказ гостя: доля считается от всего
     for (const [box, key] of [[by[k], k], [total, ''], [x, `${k}|${id}`]]) {
       if (est) { box.estQty += q; box.est += q * (p || 0); } else { box.qty += q; box.revenue += q * (p || 0); }
       const o = `${e.id || e.t}|${key}`;
@@ -391,14 +433,24 @@ function boostStats(ev, r, stats, days, devs = [], prev = []) {
     ...(r?.menu || []).filter((i) => !i.fromPromo && (i.promo || taps[i.id])).map((i) => ({ id: i.id, name: name(i.id), on: !!i.promo && !i.hidden, imps: imps(i.id) }))]
     .map((s) => ({ ...s, taps: taps[s.id] || 0, qty: sold(s.id, 'qty') + sold(s.id, 'estQty'), revenue: sold(s.id, 'revenue') + sold(s.id, 'est') }))
     .filter((s) => s.on || s.taps || s.qty).sort((a, b) => b.revenue - a.revenue || b.taps - a.taps || b.imps - a.imps);
-  const shown = { slide: slides.reduce((a, s) => a + s.imps, 0), hint: n('up_show'), av: n('av_rec'), day: null, promo: null };
-  const acts = { slide: n('sl_tap'), hint: n('up_add'), av: n('av_dish') + n('av_add'), day: null, promo: null };
+  const shown = { slide: slides.reduce((a, s) => a + s.imps, 0), hint: n('up_show'), av: n('av_rec'), day: null, promo: null, waiter: null };
+  const acts = { slide: n('sl_tap'), hint: n('up_add'), av: n('av_dish') + n('av_add'), day: null, promo: null, waiter: null };
   const sum = total.revenue + total.est;
   // прошлый такой же период: сравниваем, только если планшеты тогда работали хотя бы две трети дней (иначе «+2000%» ни о чём)
   const t0 = Date.parse(`${days[0]}T00:00:00+07:00`), was = days.filter((d, i) => (stats[`up|${r.id}|${thDay(t0 - (i + 1) * 864e5)}`] || 0) >= 240).length;
   return { since, base, total: { ...total, sum, share: base ? +((100 * sum) / base).toFixed(1) : null }, prev: was * 3 >= days.length * 2 ? boostSum(prev, r) : null,
-    days: boostDays(ev, r, stats, days, devs), rows: BOOST.map((k) => ({ k, shown: shown[k], acts: acts[k], ...by[k] })), slides,
+    maybe: maybeStats(ev, name), days: boostDays(ev, r, stats, days, devs), rows: BOOST.map((k) => ({ k, shown: shown[k], acts: acts[k], ...by[k] })), slides,
     dishes: Object.values(dish).sort((a, b) => b.revenue + b.est - a.revenue - a.est || b.qty + b.estQty - a.qty - a.estQty).slice(0, 30) };
+}
+
+// «Возможные»: гость увидел акцию или блюдо, позвал официанта, а заказа в системе нет. how — сколько раз и что именно было
+function maybeStats(ev, name) {
+  const l = waiterSales(ev).filter((x) => !x.ok), by = {}, how = {};
+  for (const x of l) {
+    const d = (by[x.id] ??= { id: x.id, name: name(x.id), n: 0, sum: 0, how: {} }), w = x.w === 'tap' ? 'open' : x.w;
+    d.n++; d.sum += x.p; d.how[w] = (d.how[w] || 0) + 1; how[w] = (how[w] || 0) + 1;
+  }
+  return { calls: new Set(l.map((x) => x.e.id)).size, n: l.length, sum: l.reduce((a, x) => a + x.p, 0), how, dishes: Object.values(by).sort((a, b) => b.sum - a.sum || b.n - a.n).slice(0, 30) };
 }
 
 function avatarStats(ev, stats, rids, daysOf) {
@@ -612,7 +664,7 @@ export function networkReport({ log, db, rids, from, to, tests, dayFrom = () => 
     const polls = sumCounter(db.stats, `up|${r.id}`, days);
     return {
       id: r.id, name: r.name, ...summary(mine), callMed: reaction(mine).callMed, devices,
-      boost: (({ total, prev: was, days: dd }) => ({ n: total.qty, sum: total.revenue, estN: total.estQty, est: total.est, share: total.share, prev: was,
+      boost: (({ total, prev: was, days: dd, maybe }) => ({ may: maybe.sum, mayN: maybe.n, n: total.qty, sum: total.revenue, estN: total.estQty, est: total.est, share: total.share, prev: was,
         days: dd.list.map((x) => ({ d: x.d, v: x.sum + x.est, e: x.est > x.sum ? 1 : undefined, h: x.hours, low: x.low })) }))(boostStats(mine, r, db.stats, days, [], prev.filter((e) => e.r === r.id))),
       adScans: db.ads.reduce((s, a) => s + sumCounter(db.stats, `scan|${a.id}|${r.id}`, days), 0), leads: mine.filter((e) => e.k === 'lead').length,
       // Часов на связи в среднем на одно устройство в день (опрос раз в 15 секунд)

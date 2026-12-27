@@ -95,7 +95,7 @@
   function stateOf(tb, s, flow, quick, many) {
     const calls = s.calls.filter((c) => c.table === tb);
     const orders = s.orders.filter((o) => o.table === tb && o.status !== 'rejected');
-    const voids = s.orders.filter((o) => o.table === tb && o.status === 'rejected');
+    const voids = s.orders.filter((o) => o.table === tb && o.status === 'rejected' && !o.till);
     const nc = calls.filter((c) => c.status === 'new'), ac = calls.filter((c) => c.status !== 'new');
     const pending = orders.filter((o) => o.status === 'pending');
     const ready = orders.filter((o) => o.status === 'confirmed' && o.readyAt && !o.servedAt);

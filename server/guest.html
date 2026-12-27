@@ -234,7 +234,7 @@
   .gst { border-radius: 10px; padding: 2px 10px; font-weight: 700; font-size: .85em; white-space: nowrap; }
   .gst-pending { background: #fde3dc; color: #c62828; } .gst-stConfirmed { background: #e3f0fd; color: #1565c0; }
   .gst-stCooking { background: #fff3cd; color: #8a5a00; } .gst-stReady { background: #e2f4e4; color: #2e7d32; }
-  .gst-paid, .gst-rejected { background: #eee; color: #777; } .gst-stPaid { background: #e2f4e4; color: #2e7d32; }
+  .gst-paid, .gst-rejected { background: #eee; color: #777; } .gst-stPaid, .gst-stTill { background: #e2f4e4; color: #2e7d32; }
   .gsum .me { font-weight: 700; }
   /* подсказки к заказу: А — у персонажа после «Добавить», Б — в корзине, В — «Дополнить заказ?» перед отправкой */
   #upPop { position: fixed; left: 16px; right: 16px; bottom: 116px; z-index: 28; max-width: 720px; margin: 0 auto; background: var(--card); color: var(--ink);
@@ -286,6 +286,17 @@
   .og .ghint { margin: -2px 0 8px; color: var(--muted); font-size: 15px; }
   .pvl { font-weight: 500; opacity: .7; font-size: .8em; white-space: nowrap; }
   .pvol { margin-top: 2px; color: var(--muted); font-size: 17px; }
+  /* «Заказали …?» — вопрос официанту после «Официант подошёл»; полоска снизу — сколько ещё ждём */
+  #sold { position: fixed; top: 132px; left: 50%; -webkit-transform: translateX(-50%); transform: translateX(-50%); z-index: 36; display: none; width: 620px; max-width: 92%; box-sizing: border-box; padding: 20px 24px 24px;
+    background: #fff; color: #1f1a17; border-radius: 20px; box-shadow: 0 10px 40px rgba(0,0,0,.45); text-align: center; overflow: hidden; }
+  #sold small { display: block; font-size: 17px; color: #2e7d32; font-weight: 600; }
+  #sold b { display: block; font-size: 28px; line-height: 1.25; margin: 8px 0 18px; }
+  #sold div { display: -webkit-box; display: -webkit-flex; display: flex; }
+  #sold button { -webkit-box-flex: 1; -webkit-flex: 1; flex: 1; min-height: 72px; border: 0; border-radius: 16px; background: #2e7d32; color: #fff; font-size: 26px; font-weight: 800; font-family: inherit; }
+  #sold button.no { background: #eceae7; color: #1f1a17; margin-left: 14px; }
+  #sold i { position: absolute; left: 0; bottom: 0; height: 5px; width: 100%; background: #f5a623; -webkit-transform-origin: 0 0; transform-origin: 0 0; -webkit-animation: soldLeft 10s linear forwards; animation: soldLeft 10s linear forwards; }
+  @-webkit-keyframes soldLeft { to { -webkit-transform: scaleX(0); } } @keyframes soldLeft { to { transform: scaleX(0); } }
+  body.phone #sold { top: 60px; padding: 14px 14px 18px; } body.phone #sold b { font-size: 20px; } body.phone #sold button { min-height: 54px; font-size: 19px; }
   #toast { position: fixed; top: 90px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--card); padding: 16px 24px; border-radius: 14px; font-size: 20px; display: none; z-index: 30; text-align: center; max-width: 90%; }
   #offline { position: fixed; top: 0; left: 0; right: 0; z-index: 40; background: #c62828; color: #fff; text-align: center; padding: 10px; font-size: 18px; display: none; }
   #msg { display: none; height: 100%; align-items: center; justify-content: center; text-align: center; padding: 24px; font-size: 20px; line-height: 1.6; }
@@ -439,6 +450,7 @@
 <div id="kbd" hidden></div>
 <div id="qrBox"></div>
 <div id="toast"></div>
+<div id="sold"></div>
 <div id="upPop" role="dialog" aria-live="polite"></div>
 <div id="lead"></div>
 <div id="info"></div>
@@ -449,28 +461,28 @@
 <script src="/vendor/setup.js"></script>
 <script>
 var T = {
-  en: { came: 'The waiter is here', cameBill: 'The bill is here', armCame: 'Tap again if the waiter is already at the table', armCameBill: 'Tap again if you have the bill', cameOk: 'Done, the call is closed', callSoon: 'The waiter already knows about your call', callLock: 'The call is already sent — the waiter will come to you', orderFail: 'The order was not accepted. Please call the waiter', armBtn: 'Tap again', armCall: 'Tap again to call the waiter', armCancel: 'Tap again to cancel the call', infoSys: 'Digital waiter assistant — the JET MEDIA system', infoJoin: 'Connect your restaurant', infoJoinHint: 'Leave your name and phone — we will call you back.', infoSend: 'Send', infoThanks: 'Thank you! We will call you soon.', infoDevice: 'Device', infoVersion: 'Version', infoOnline: 'online', infoOffline: 'no connection', stConfirmed: 'confirmed', stCooking: 'being prepared', stReady: '✅ ready — on its way', stServed: '🍽 Served · enjoy your meal', stPaid: '✓ Order paid · thank you!', mSearch: 'Search: soup, shrimp, #spicy…', mSearchShort: 'Search', mFound: 'found', mNone: 'Nothing found — ask the waiter, they will help 🙂', mg_food: 'Kitchen', mg_bar: 'Bar', mg_sweet: 'Sweets', ostPending: '⏳ Waiting for the waiter to confirm', ostCooking: '🍳 Your order is being prepared · {m} min', ostVoid: '✕ Order cancelled', ostReady: '✅ Ready — on its way to you', phoneOrder: 'Order from phone', qrTitle: 'Order from your phone', qrText: 'Scan with your phone camera — browse the menu and order yourselves. Everyone at the table can join.', qrHint: 'Several of you? Everyone can order from their own phone', phonesOn: 'Phones connected', joinHi: 'Welcome!', joinName: 'What is your name? (optional — the waiter will see it)', joinGo: 'Continue', joinSkip: 'Skip', you: 'you', guest: 'Guest', billAsk: 'Which bill?', myBill: 'My bill', tableBill: 'Bill for the whole table', byGuests: 'By guests', ended: 'The visit at this table is over. To order, scan the QR code on the tablet at your table.', phoneOff: 'This phone was disconnected from the table. To order, scan the QR code on the tablet at your table.', callOn: '🔔 Waiter called', billOn: '🧾 Bill requested', orderOn: '🍽 Order sent to the waiter', comingBar: '🤵 The waiter is on the way to you', whyQ: 'Why cancel?', whyCame: 'The waiter came', whyCameBill: 'Bill already brought', whyWaited: 'Waited too long', whyNo: 'No longer needed', whyMistake: 'Pressed by mistake', whyThanks: 'Thank you!', priceAsk: 'Price from the waiter', priceFrom: 'from {p}', pickRange: 'choose {a}–{b}', viewTag: 'PREVIEW', pmore: 'More: {g}', pickRemind: 'Anything to add? Choose “{g}” or tap “Add” again', viewNote: 'Preview — orders and calls are not sent', pickN: 'choose {a}', pickMax: 'You can choose up to {n}', pickNeed: 'Please choose at least {n} in “{g}”', pickOne: 'Please choose: {g}', upTestTag: 'Suggestion check until {t}', upNewGuest: 'New guest', pickUpTo: 'up to {a}', topupHint: 'priced by the most expensive choice', upDefault: 'Goes great with this', upTogether: 'Often ordered together', upSheetT: 'Anything else for your order?', upSend: 'Send order', upBack: '← Back to order', upNo: 'No, thanks', askBtn: '🙋 Ask the waiter', askHint: 'To order, please ask a staff member', askSent: 'The waiter is on the way', codeL: 'Code', cancelCall: '✕ Cancel call', cancelBill: '✕ Cancel bill request', cancelled: 'Call cancelled', leadName: 'Your name', leadPhone: 'Phone', leadBad: 'Please enter your phone number', orderByPromo: 'Order this offer', orderPromo: 'Order', table: 'Table', call: 'Call waiter', bill: 'Bill, please', cart: 'Order', send: 'Send to waiter', empty: 'Your order is empty', total: 'Total',
+  en: { came: 'The waiter is here', cameBill: 'The bill is here', armCame: 'Tap again if the waiter is already at the table', armCameBill: 'Tap again if you have the bill', cameOk: 'Done, the call is closed', soldAsk: 'For the waiter: did they order {d}?', soldYes: 'Yes', soldNo: 'No', stTill: '✅ Accepted by the waiter', callSoon: 'The waiter already knows about your call', callLock: 'The call is already sent — the waiter will come to you', orderFail: 'The order was not accepted. Please call the waiter', armBtn: 'Tap again', armCall: 'Tap again to call the waiter', armCancel: 'Tap again to cancel the call', infoSys: 'Digital waiter assistant — the JET MEDIA system', infoJoin: 'Connect your restaurant', infoJoinHint: 'Leave your name and phone — we will call you back.', infoSend: 'Send', infoThanks: 'Thank you! We will call you soon.', infoDevice: 'Device', infoVersion: 'Version', infoOnline: 'online', infoOffline: 'no connection', stConfirmed: 'confirmed', stCooking: 'being prepared', stReady: '✅ ready — on its way', stServed: '🍽 Served · enjoy your meal', stPaid: '✓ Order paid · thank you!', mSearch: 'Search: soup, shrimp, #spicy…', mSearchShort: 'Search', mFound: 'found', mNone: 'Nothing found — ask the waiter, they will help 🙂', mg_food: 'Kitchen', mg_bar: 'Bar', mg_sweet: 'Sweets', ostPending: '⏳ Waiting for the waiter to confirm', ostCooking: '🍳 Your order is being prepared · {m} min', ostVoid: '✕ Order cancelled', ostReady: '✅ Ready — on its way to you', phoneOrder: 'Order from phone', qrTitle: 'Order from your phone', qrText: 'Scan with your phone camera — browse the menu and order yourselves. Everyone at the table can join.', qrHint: 'Several of you? Everyone can order from their own phone', phonesOn: 'Phones connected', joinHi: 'Welcome!', joinName: 'What is your name? (optional — the waiter will see it)', joinGo: 'Continue', joinSkip: 'Skip', you: 'you', guest: 'Guest', billAsk: 'Which bill?', myBill: 'My bill', tableBill: 'Bill for the whole table', byGuests: 'By guests', ended: 'The visit at this table is over. To order, scan the QR code on the tablet at your table.', phoneOff: 'This phone was disconnected from the table. To order, scan the QR code on the tablet at your table.', callOn: '🔔 Waiter called', billOn: '🧾 Bill requested', orderOn: '🍽 Order sent to the waiter', comingBar: '🤵 The waiter is on the way to you', whyQ: 'Why cancel?', whyCame: 'The waiter came', whyCameBill: 'Bill already brought', whyWaited: 'Waited too long', whyNo: 'No longer needed', whyMistake: 'Pressed by mistake', whyThanks: 'Thank you!', priceAsk: 'Price from the waiter', priceFrom: 'from {p}', pickRange: 'choose {a}–{b}', viewTag: 'PREVIEW', pmore: 'More: {g}', pickRemind: 'Anything to add? Choose “{g}” or tap “Add” again', viewNote: 'Preview — orders and calls are not sent', pickN: 'choose {a}', pickMax: 'You can choose up to {n}', pickNeed: 'Please choose at least {n} in “{g}”', pickOne: 'Please choose: {g}', upTestTag: 'Suggestion check until {t}', upNewGuest: 'New guest', pickUpTo: 'up to {a}', topupHint: 'priced by the most expensive choice', upDefault: 'Goes great with this', upTogether: 'Often ordered together', upSheetT: 'Anything else for your order?', upSend: 'Send order', upBack: '← Back to order', upNo: 'No, thanks', askBtn: '🙋 Ask the waiter', askHint: 'To order, please ask a staff member', askSent: 'The waiter is on the way', codeL: 'Code', cancelCall: '✕ Cancel call', cancelBill: '✕ Cancel bill request', cancelled: 'Call cancelled', leadName: 'Your name', leadPhone: 'Phone', leadBad: 'Please enter your phone number', orderByPromo: 'Order this offer', orderPromo: 'Order', table: 'Table', call: 'Call waiter', bill: 'Bill, please', cart: 'Order', send: 'Send to waiter', empty: 'Your order is empty', total: 'Total',
         sent: 'Order sent. A waiter will come to confirm it.', called: 'The waiter has been called', coming: 'The waiter is on the way',
         confirmed: 'Order confirmed', add: 'Add', close: 'Close', ordered: 'Ordered',
         pending: 'awaiting confirmation', rejected: 'cancelled', day: '★ Dish of the day', menu: 'Open menu', ad: 'Advertisement',
         offline: 'No connection. Please wave to the waiter — we are reconnecting.', offlineBar: 'No connection — reconnecting…', queued: 'No connection — it will be sent automatically as soon as the connection is back. The waiter will get it.', queuedBar: 'waiting to send: {n}',
         edited: 'The waiter updated your order', scan: 'Scan the QR code', tableTotal: 'Table total', back: 'Back to the slideshow',
         recommend: 'I recommend', showDish: 'Show me', another: 'Something else', askRec: 'What do you recommend?', order: 'Order', diet: 'Special diet', dietAsk: 'What suits you?', noDish: 'Sorry, there is nothing like that on the menu yet — please ask the waiter!', prev: 'Back', dayRec: 'Today\'s dish of the day', noneYet: 'none yet', allMenu: 'Show the whole menu', paid: 'paid', dietHere: 'Here is what suits you', otherDiet: 'Another option', added: 'Added to your order', alreadyOrdered: 'We have already ordered', needMe: 'Great! If you need me, tap my round button at the bottom of the screen.' },
-  ru: { came: 'Официант подошёл', cameBill: 'Счёт принесли', armCame: 'Нажмите ещё раз, если официант уже у стола', armCameBill: 'Нажмите ещё раз, если счёт уже принесли', cameOk: 'Готово, вызов закрыт', callSoon: 'Официант уже знает о вызове', callLock: 'Вызов уже отправлен — официант подойдёт к вам', orderFail: 'Заказ не принят. Пожалуйста, позовите официанта', armBtn: 'Нажмите ещё раз', armCall: 'Нажмите ещё раз, чтобы позвать официанта', armCancel: 'Нажмите ещё раз, чтобы отменить вызов', infoSys: 'Цифровой помощник официанта — система JET MEDIA', infoJoin: 'Подключить свой ресторан', infoJoinHint: 'Оставьте имя и телефон — мы перезвоним.', infoSend: 'Отправить', infoThanks: 'Спасибо! Скоро перезвоним.', infoDevice: 'Устройство', infoVersion: 'Версия', infoOnline: 'на связи', infoOffline: 'нет связи', stConfirmed: 'подтверждён', stCooking: 'готовится', stReady: '✅ готово — сейчас принесут', stServed: '🍽 Подано · приятного аппетита', stPaid: '✓ Заказ оплачен · спасибо!', mSearch: 'Поиск: борщ, креветки, #острое…', mSearchShort: 'Поиск', mFound: 'найдено', mNone: 'Ничего не нашлось — спросите официанта, он подскажет 🙂', mg_food: 'Кухня', mg_bar: 'Бар', mg_sweet: 'Сладкое', ostPending: '⏳ Ждём подтверждения официанта', ostCooking: '🍳 Ваш заказ готовится · {m} мин', ostVoid: '✕ Заказ отменён', ostReady: '✅ Готово — сейчас принесут', phoneOrder: 'Заказ с телефона', qrTitle: 'Заказ со своего телефона', qrText: 'Отсканируйте камерой телефона — смотрите меню и заказывайте сами. Подключиться может каждый за столом.', qrHint: 'Вас несколько? Каждый может заказывать со своего телефона', phonesOn: 'Подключено телефонов', joinHi: 'Добро пожаловать!', joinName: 'Как вас зовут? (необязательно — так вас увидит официант)', joinGo: 'Продолжить', joinSkip: 'Пропустить', you: 'вы', guest: 'Гость', billAsk: 'Какой счёт?', myBill: 'Мой счёт', tableBill: 'Счёт всего стола', byGuests: 'По гостям', ended: 'Визит за этим столом закончился. Чтобы заказать, отсканируйте QR-код на планшете на вашем столе.', phoneOff: 'Этот телефон отключён от стола. Чтобы заказать, отсканируйте QR-код на планшете на вашем столе.', callOn: '🔔 Официант вызван', billOn: '🧾 Вы попросили счёт', orderOn: '🍽 Заказ отправлен официанту', comingBar: '🤵 Официант уже идёт к вам', whyQ: 'Почему отменяете?', whyCame: 'Официант уже подошёл', whyCameBill: 'Счёт уже принесли', whyWaited: 'Не дождались', whyNo: 'Уже не нужно', whyMistake: 'Нажали случайно', whyThanks: 'Спасибо!', priceAsk: 'Цена у официанта', priceFrom: 'от {p}', pickRange: 'выберите {a}–{b}', viewTag: 'ПРОСМОТР', pmore: 'Ещё: {g}', pickRemind: 'Ничего не забыли? Выберите «{g}» или нажмите «Добавить» ещё раз', viewNote: 'Просмотр — заказы и вызовы не отправляются', pickN: 'выберите {a}', pickMax: 'Можно выбрать не больше {n}', pickNeed: 'Выберите не меньше {n} в «{g}»', pickOne: 'Выберите: {g}', upTestTag: 'Проверка подсказок до {t}', upNewGuest: 'Новый гость', pickUpTo: 'до {a}', topupHint: 'цена — по самому дорогому из выбранного', upDefault: 'К этому отлично подойдёт', upTogether: 'Часто берут вместе', upSheetT: 'Дополнить заказ?', upSend: 'Отправить заказ', upBack: '← К заказу', upNo: 'Нет, спасибо', askBtn: '🙋 Спросить официанта', askHint: 'Для заказа обратитесь к сотруднику', askSent: 'Официант подойдёт', codeL: 'Код', cancelCall: '✕ Отменить вызов', cancelBill: '✕ Отменить счёт', cancelled: 'Вызов отменён', leadName: 'Ваше имя', leadPhone: 'Телефон', leadBad: 'Укажите номер телефона', orderByPromo: 'Заказать по акции', orderPromo: 'Заказать', table: 'Стол', call: 'Вызвать официанта', bill: 'Счёт', cart: 'Заказ', send: 'Отправить официанту', empty: 'Заказ пуст', total: 'Итого',
+  ru: { came: 'Официант подошёл', cameBill: 'Счёт принесли', armCame: 'Нажмите ещё раз, если официант уже у стола', armCameBill: 'Нажмите ещё раз, если счёт уже принесли', cameOk: 'Готово, вызов закрыт', soldAsk: 'Официанту: заказали {d}?', soldYes: 'Да', soldNo: 'Нет', stTill: '✅ Принят официантом', callSoon: 'Официант уже знает о вызове', callLock: 'Вызов уже отправлен — официант подойдёт к вам', orderFail: 'Заказ не принят. Пожалуйста, позовите официанта', armBtn: 'Нажмите ещё раз', armCall: 'Нажмите ещё раз, чтобы позвать официанта', armCancel: 'Нажмите ещё раз, чтобы отменить вызов', infoSys: 'Цифровой помощник официанта — система JET MEDIA', infoJoin: 'Подключить свой ресторан', infoJoinHint: 'Оставьте имя и телефон — мы перезвоним.', infoSend: 'Отправить', infoThanks: 'Спасибо! Скоро перезвоним.', infoDevice: 'Устройство', infoVersion: 'Версия', infoOnline: 'на связи', infoOffline: 'нет связи', stConfirmed: 'подтверждён', stCooking: 'готовится', stReady: '✅ готово — сейчас принесут', stServed: '🍽 Подано · приятного аппетита', stPaid: '✓ Заказ оплачен · спасибо!', mSearch: 'Поиск: борщ, креветки, #острое…', mSearchShort: 'Поиск', mFound: 'найдено', mNone: 'Ничего не нашлось — спросите официанта, он подскажет 🙂', mg_food: 'Кухня', mg_bar: 'Бар', mg_sweet: 'Сладкое', ostPending: '⏳ Ждём подтверждения официанта', ostCooking: '🍳 Ваш заказ готовится · {m} мин', ostVoid: '✕ Заказ отменён', ostReady: '✅ Готово — сейчас принесут', phoneOrder: 'Заказ с телефона', qrTitle: 'Заказ со своего телефона', qrText: 'Отсканируйте камерой телефона — смотрите меню и заказывайте сами. Подключиться может каждый за столом.', qrHint: 'Вас несколько? Каждый может заказывать со своего телефона', phonesOn: 'Подключено телефонов', joinHi: 'Добро пожаловать!', joinName: 'Как вас зовут? (необязательно — так вас увидит официант)', joinGo: 'Продолжить', joinSkip: 'Пропустить', you: 'вы', guest: 'Гость', billAsk: 'Какой счёт?', myBill: 'Мой счёт', tableBill: 'Счёт всего стола', byGuests: 'По гостям', ended: 'Визит за этим столом закончился. Чтобы заказать, отсканируйте QR-код на планшете на вашем столе.', phoneOff: 'Этот телефон отключён от стола. Чтобы заказать, отсканируйте QR-код на планшете на вашем столе.', callOn: '🔔 Официант вызван', billOn: '🧾 Вы попросили счёт', orderOn: '🍽 Заказ отправлен официанту', comingBar: '🤵 Официант уже идёт к вам', whyQ: 'Почему отменяете?', whyCame: 'Официант уже подошёл', whyCameBill: 'Счёт уже принесли', whyWaited: 'Не дождались', whyNo: 'Уже не нужно', whyMistake: 'Нажали случайно', whyThanks: 'Спасибо!', priceAsk: 'Цена у официанта', priceFrom: 'от {p}', pickRange: 'выберите {a}–{b}', viewTag: 'ПРОСМОТР', pmore: 'Ещё: {g}', pickRemind: 'Ничего не забыли? Выберите «{g}» или нажмите «Добавить» ещё раз', viewNote: 'Просмотр — заказы и вызовы не отправляются', pickN: 'выберите {a}', pickMax: 'Можно выбрать не больше {n}', pickNeed: 'Выберите не меньше {n} в «{g}»', pickOne: 'Выберите: {g}', upTestTag: 'Проверка подсказок до {t}', upNewGuest: 'Новый гость', pickUpTo: 'до {a}', topupHint: 'цена — по самому дорогому из выбранного', upDefault: 'К этому отлично подойдёт', upTogether: 'Часто берут вместе', upSheetT: 'Дополнить заказ?', upSend: 'Отправить заказ', upBack: '← К заказу', upNo: 'Нет, спасибо', askBtn: '🙋 Спросить официанта', askHint: 'Для заказа обратитесь к сотруднику', askSent: 'Официант подойдёт', codeL: 'Код', cancelCall: '✕ Отменить вызов', cancelBill: '✕ Отменить счёт', cancelled: 'Вызов отменён', leadName: 'Ваше имя', leadPhone: 'Телефон', leadBad: 'Укажите номер телефона', orderByPromo: 'Заказать по акции', orderPromo: 'Заказать', table: 'Стол', call: 'Вызвать официанта', bill: 'Счёт', cart: 'Заказ', send: 'Отправить официанту', empty: 'Заказ пуст', total: 'Итого',
         sent: 'Заказ отправлен. Официант подойдёт подтвердить.', called: 'Официант вызван', coming: 'Официант идёт',
         confirmed: 'Заказ подтверждён', add: 'Добавить', close: 'Закрыть', ordered: 'Заказано',
         pending: 'ждёт подтверждения', rejected: 'отменён', day: '★ Блюдо дня', menu: 'Открыть меню', ad: 'Реклама',
         offline: 'Нет связи. Пожалуйста, позовите официанта жестом — мы восстанавливаем подключение.', offlineBar: 'Нет связи — восстанавливаем подключение…', queued: 'Нет связи — отправим автоматически, как только она появится. Официант получит.', queuedBar: 'ждёт отправки: {n}',
         edited: 'Официант изменил ваш заказ', scan: 'Отсканируйте QR-код', tableTotal: 'Итого по столу', back: 'На главный экран',
         recommend: 'Советую попробовать', showDish: 'Показать', another: 'Что-нибудь ещё', askRec: 'Что посоветуешь?', order: 'Заказ', diet: 'Особые пожелания', dietAsk: 'Что вам подходит?', noDish: 'Пока таких блюд в меню нет — спросите официанта, он подскажет!', prev: 'Назад', dayRec: 'Сегодня блюдо дня', noneYet: 'пока нет', allMenu: 'Показать всё меню', paid: 'оплачен', dietHere: 'Вот что вам подойдёт', otherDiet: 'Другое пожелание', added: 'Добавлено в заказ', alreadyOrdered: 'Уже заказали', needMe: 'Отлично! Если понадоблюсь — нажмите мою круглую кнопку внизу экрана.' },
-  th: { came: 'พนักงานมาแล้ว', cameBill: 'ได้รับบิลแล้ว', armCame: 'แตะอีกครั้งหากพนักงานอยู่ที่โต๊ะแล้ว', armCameBill: 'แตะอีกครั้งหากได้รับบิลแล้ว', cameOk: 'เรียบร้อย ปิดการเรียกแล้ว', callSoon: 'พนักงานทราบการเรียกแล้ว', callLock: 'ส่งการเรียกแล้ว พนักงานจะมาหาคุณ', orderFail: 'ระบบไม่รับออร์เดอร์ กรุณาเรียกพนักงาน', armBtn: 'แตะอีกครั้ง', armCall: 'แตะอีกครั้งเพื่อเรียกพนักงาน', armCancel: 'แตะอีกครั้งเพื่อยกเลิกการเรียก', infoSys: 'ผู้ช่วยพนักงานเสิร์ฟดิจิทัล — ระบบ JET MEDIA', infoJoin: 'เชื่อมต่อร้านอาหารของคุณ', infoJoinHint: 'ฝากชื่อและเบอร์โทร แล้วเราจะติดต่อกลับ', infoSend: 'ส่ง', infoThanks: 'ขอบคุณ! เราจะติดต่อกลับเร็วๆ นี้', infoDevice: 'อุปกรณ์', infoVersion: 'เวอร์ชัน', infoOnline: 'ออนไลน์', infoOffline: 'ไม่มีการเชื่อมต่อ', stConfirmed: 'ยืนยันแล้ว', stCooking: 'กำลังทำ', stReady: '✅ พร้อมแล้ว — กำลังนำไปเสิร์ฟ', stServed: '🍽 เสิร์ฟแล้ว · ขอให้อร่อย', stPaid: '✓ ชำระเงินแล้ว · ขอบคุณ!', mSearch: 'ค้นหา: ซุป กุ้ง #เผ็ด…', mSearchShort: 'ค้นหา', mFound: 'พบ', mNone: 'ไม่พบ — สอบถามพนักงานได้เลย 🙂', mg_food: 'อาหาร', mg_bar: 'เครื่องดื่ม', mg_sweet: 'ของหวาน', ostPending: '⏳ รอพนักงานยืนยัน', ostCooking: '🍳 กำลังเตรียมอาหารของคุณ · {m} นาที', ostVoid: '✕ ยกเลิกออเดอร์แล้ว', ostReady: '✅ พร้อมแล้ว — กำลังนำไปเสิร์ฟ', phoneOrder: 'สั่งจากมือถือ', qrTitle: 'สั่งจากมือถือของคุณ', qrText: 'สแกนด้วยกล้องมือถือ — ดูเมนูและสั่งอาหารได้เอง ทุกคนที่โต๊ะเชื่อมต่อได้', qrHint: 'มากันหลายคน? ทุกคนสั่งจากมือถือของตัวเองได้', phonesOn: 'มือถือที่เชื่อมต่อ', joinHi: 'ยินดีต้อนรับ!', joinName: 'คุณชื่ออะไร? (ไม่บังคับ — พนักงานจะเห็นชื่อนี้)', joinGo: 'ต่อไป', joinSkip: 'ข้าม', you: 'คุณ', guest: 'แขก', billAsk: 'เช็คบิลแบบไหน?', myBill: 'บิลของฉัน', tableBill: 'บิลทั้งโต๊ะ', byGuests: 'แยกตามแขก', ended: 'การใช้บริการที่โต๊ะนี้สิ้นสุดแล้ว หากต้องการสั่ง กรุณาสแกน QR โค้ดบนแท็บเล็ตที่โต๊ะของคุณ', phoneOff: 'มือถือเครื่องนี้ถูกตัดการเชื่อมต่อจากโต๊ะ หากต้องการสั่ง กรุณาสแกน QR โค้ดบนแท็บเล็ตที่โต๊ะของคุณ', callOn: '🔔 เรียกพนักงานแล้ว', billOn: '🧾 ขอเช็คบิลแล้ว', orderOn: '🍽 ส่งรายการให้พนักงานแล้ว', comingBar: '🤵 พนักงานกำลังไปหาคุณ', whyQ: 'ยกเลิกเพราะอะไร?', whyCame: 'พนักงานมาแล้ว', whyCameBill: 'ได้รับบิลแล้ว', whyWaited: 'รอนานเกินไป', whyNo: 'ไม่ต้องการแล้ว', whyMistake: 'กดผิด', whyThanks: 'ขอบคุณ!', priceAsk: 'สอบถามราคากับพนักงาน', priceFrom: 'เริ่ม {p}', pickRange: 'เลือก {a}–{b}', viewTag: 'ดูตัวอย่าง', pmore: 'เพิ่มเติม: {g}', pickRemind: 'ลืมอะไรไหม? เลือก “{g}” หรือกด “เพิ่ม” อีกครั้ง', viewNote: 'โหมดดูตัวอย่าง — ไม่ส่งออร์เดอร์และการเรียก', pickN: 'เลือก {a}', pickMax: 'เลือกได้ไม่เกิน {n}', pickNeed: 'กรุณาเลือกอย่างน้อย {n} ใน “{g}”', pickOne: 'กรุณาเลือก: {g}', upTestTag: 'ทดสอบคำแนะนำถึง {t}', upNewGuest: 'แขกใหม่', pickUpTo: 'ไม่เกิน {a}', topupHint: 'ราคาตามรายการที่แพงที่สุดที่เลือก', upDefault: 'เข้ากันได้ดีกับเมนูนี้', upTogether: 'มักสั่งคู่กัน', upSheetT: 'สั่งอะไรเพิ่มไหม?', upSend: 'ส่งออร์เดอร์', upBack: '← กลับไปที่ออร์เดอร์', upNo: 'ไม่ล่ะ ขอบคุณ', askBtn: '🙋 เรียกพนักงาน', askHint: 'หากต้องการสั่ง กรุณาติดต่อพนักงาน', askSent: 'พนักงานกำลังมา', codeL: 'รหัส', cancelCall: '✕ ยกเลิกการเรียก', cancelBill: '✕ ยกเลิกเช็คบิล', cancelled: 'ยกเลิกการเรียกแล้ว', leadName: 'ชื่อของคุณ', leadPhone: 'เบอร์โทร', leadBad: 'กรุณาใส่เบอร์โทรศัพท์', orderByPromo: 'สั่งโปรโมชันนี้', orderPromo: 'สั่งเลย', table: 'โต๊ะ', call: 'เรียกพนักงาน', bill: 'เช็คบิล', cart: 'รายการสั่ง', send: 'ส่งให้พนักงาน', empty: 'ยังไม่มีรายการ', total: 'รวม',
+  th: { came: 'พนักงานมาแล้ว', cameBill: 'ได้รับบิลแล้ว', armCame: 'แตะอีกครั้งหากพนักงานอยู่ที่โต๊ะแล้ว', armCameBill: 'แตะอีกครั้งหากได้รับบิลแล้ว', cameOk: 'เรียบร้อย ปิดการเรียกแล้ว', soldAsk: 'สำหรับพนักงาน: ลูกค้าสั่ง {d} ไหม?', soldYes: 'สั่ง', soldNo: 'ไม่สั่ง', stTill: '✅ พนักงานรับออร์เดอร์แล้ว', callSoon: 'พนักงานทราบการเรียกแล้ว', callLock: 'ส่งการเรียกแล้ว พนักงานจะมาหาคุณ', orderFail: 'ระบบไม่รับออร์เดอร์ กรุณาเรียกพนักงาน', armBtn: 'แตะอีกครั้ง', armCall: 'แตะอีกครั้งเพื่อเรียกพนักงาน', armCancel: 'แตะอีกครั้งเพื่อยกเลิกการเรียก', infoSys: 'ผู้ช่วยพนักงานเสิร์ฟดิจิทัล — ระบบ JET MEDIA', infoJoin: 'เชื่อมต่อร้านอาหารของคุณ', infoJoinHint: 'ฝากชื่อและเบอร์โทร แล้วเราจะติดต่อกลับ', infoSend: 'ส่ง', infoThanks: 'ขอบคุณ! เราจะติดต่อกลับเร็วๆ นี้', infoDevice: 'อุปกรณ์', infoVersion: 'เวอร์ชัน', infoOnline: 'ออนไลน์', infoOffline: 'ไม่มีการเชื่อมต่อ', stConfirmed: 'ยืนยันแล้ว', stCooking: 'กำลังทำ', stReady: '✅ พร้อมแล้ว — กำลังนำไปเสิร์ฟ', stServed: '🍽 เสิร์ฟแล้ว · ขอให้อร่อย', stPaid: '✓ ชำระเงินแล้ว · ขอบคุณ!', mSearch: 'ค้นหา: ซุป กุ้ง #เผ็ด…', mSearchShort: 'ค้นหา', mFound: 'พบ', mNone: 'ไม่พบ — สอบถามพนักงานได้เลย 🙂', mg_food: 'อาหาร', mg_bar: 'เครื่องดื่ม', mg_sweet: 'ของหวาน', ostPending: '⏳ รอพนักงานยืนยัน', ostCooking: '🍳 กำลังเตรียมอาหารของคุณ · {m} นาที', ostVoid: '✕ ยกเลิกออเดอร์แล้ว', ostReady: '✅ พร้อมแล้ว — กำลังนำไปเสิร์ฟ', phoneOrder: 'สั่งจากมือถือ', qrTitle: 'สั่งจากมือถือของคุณ', qrText: 'สแกนด้วยกล้องมือถือ — ดูเมนูและสั่งอาหารได้เอง ทุกคนที่โต๊ะเชื่อมต่อได้', qrHint: 'มากันหลายคน? ทุกคนสั่งจากมือถือของตัวเองได้', phonesOn: 'มือถือที่เชื่อมต่อ', joinHi: 'ยินดีต้อนรับ!', joinName: 'คุณชื่ออะไร? (ไม่บังคับ — พนักงานจะเห็นชื่อนี้)', joinGo: 'ต่อไป', joinSkip: 'ข้าม', you: 'คุณ', guest: 'แขก', billAsk: 'เช็คบิลแบบไหน?', myBill: 'บิลของฉัน', tableBill: 'บิลทั้งโต๊ะ', byGuests: 'แยกตามแขก', ended: 'การใช้บริการที่โต๊ะนี้สิ้นสุดแล้ว หากต้องการสั่ง กรุณาสแกน QR โค้ดบนแท็บเล็ตที่โต๊ะของคุณ', phoneOff: 'มือถือเครื่องนี้ถูกตัดการเชื่อมต่อจากโต๊ะ หากต้องการสั่ง กรุณาสแกน QR โค้ดบนแท็บเล็ตที่โต๊ะของคุณ', callOn: '🔔 เรียกพนักงานแล้ว', billOn: '🧾 ขอเช็คบิลแล้ว', orderOn: '🍽 ส่งรายการให้พนักงานแล้ว', comingBar: '🤵 พนักงานกำลังไปหาคุณ', whyQ: 'ยกเลิกเพราะอะไร?', whyCame: 'พนักงานมาแล้ว', whyCameBill: 'ได้รับบิลแล้ว', whyWaited: 'รอนานเกินไป', whyNo: 'ไม่ต้องการแล้ว', whyMistake: 'กดผิด', whyThanks: 'ขอบคุณ!', priceAsk: 'สอบถามราคากับพนักงาน', priceFrom: 'เริ่ม {p}', pickRange: 'เลือก {a}–{b}', viewTag: 'ดูตัวอย่าง', pmore: 'เพิ่มเติม: {g}', pickRemind: 'ลืมอะไรไหม? เลือก “{g}” หรือกด “เพิ่ม” อีกครั้ง', viewNote: 'โหมดดูตัวอย่าง — ไม่ส่งออร์เดอร์และการเรียก', pickN: 'เลือก {a}', pickMax: 'เลือกได้ไม่เกิน {n}', pickNeed: 'กรุณาเลือกอย่างน้อย {n} ใน “{g}”', pickOne: 'กรุณาเลือก: {g}', upTestTag: 'ทดสอบคำแนะนำถึง {t}', upNewGuest: 'แขกใหม่', pickUpTo: 'ไม่เกิน {a}', topupHint: 'ราคาตามรายการที่แพงที่สุดที่เลือก', upDefault: 'เข้ากันได้ดีกับเมนูนี้', upTogether: 'มักสั่งคู่กัน', upSheetT: 'สั่งอะไรเพิ่มไหม?', upSend: 'ส่งออร์เดอร์', upBack: '← กลับไปที่ออร์เดอร์', upNo: 'ไม่ล่ะ ขอบคุณ', askBtn: '🙋 เรียกพนักงาน', askHint: 'หากต้องการสั่ง กรุณาติดต่อพนักงาน', askSent: 'พนักงานกำลังมา', codeL: 'รหัส', cancelCall: '✕ ยกเลิกการเรียก', cancelBill: '✕ ยกเลิกเช็คบิล', cancelled: 'ยกเลิกการเรียกแล้ว', leadName: 'ชื่อของคุณ', leadPhone: 'เบอร์โทร', leadBad: 'กรุณาใส่เบอร์โทรศัพท์', orderByPromo: 'สั่งโปรโมชันนี้', orderPromo: 'สั่งเลย', table: 'โต๊ะ', call: 'เรียกพนักงาน', bill: 'เช็คบิล', cart: 'รายการสั่ง', send: 'ส่งให้พนักงาน', empty: 'ยังไม่มีรายการ', total: 'รวม',
         sent: 'ส่งรายการแล้ว พนักงานจะมายืนยัน', called: 'เรียกพนักงานแล้ว', coming: 'พนักงานกำลังมา',
         confirmed: 'ยืนยันรายการแล้ว', add: 'เพิ่ม', close: 'ปิด', ordered: 'สั่งแล้ว',
         pending: 'รอยืนยัน', rejected: 'ยกเลิกแล้ว', day: '★ เมนูแนะนำประจำวัน', menu: 'ดูเมนู', ad: 'โฆษณา',
         offline: 'ไม่มีการเชื่อมต่อ กรุณาโบกมือเรียกพนักงาน ระบบกำลังเชื่อมต่อใหม่', offlineBar: 'ไม่มีการเชื่อมต่อ — กำลังเชื่อมต่อใหม่…', queued: 'ไม่มีการเชื่อมต่อ — ระบบจะส่งให้อัตโนมัติเมื่อเชื่อมต่อได้ พนักงานจะได้รับแน่นอน', queuedBar: 'รอส่ง: {n}',
         edited: 'พนักงานแก้ไขรายการของคุณแล้ว', scan: 'สแกน QR โค้ด', tableTotal: 'รวมทั้งโต๊ะ', back: 'กลับหน้าหลัก',
         recommend: 'แนะนำให้ลอง', showDish: 'ดูเมนูนี้', another: 'อย่างอื่น', askRec: 'แนะนำอะไรดี?', order: 'ออร์เดอร์', diet: 'อาหารพิเศษ', dietAsk: 'แบบไหนเหมาะกับคุณคะ?', noDish: 'ขออภัย ยังไม่มีเมนูแบบนี้ กรุณาถามพนักงานนะคะ', prev: 'กลับ', dayRec: 'เมนูแนะนำของวันนี้', noneYet: 'ยังไม่มี', allMenu: 'แสดงเมนูทั้งหมด', paid: 'ชำระแล้ว', dietHere: 'นี่คือเมนูที่เหมาะกับคุณ', otherDiet: 'ตัวเลือกอื่น', added: 'เพิ่มในรายการแล้ว', alreadyOrdered: 'สั่งแล้ว', needMe: 'เยี่ยมเลย! ถ้าต้องการหนู แตะปุ่มกลมของหนูด้านล่างจอนะคะ' },
-  zh: { came: '服务员已到', cameBill: '账单已送到', armCame: '如果服务员已在桌旁，请再点一次', armCameBill: '如果账单已送到，请再点一次', cameOk: '好的，呼叫已关闭', callSoon: '服务员已收到您的呼叫', callLock: '呼叫已发送，服务员会过来', orderFail: '订单未被接受，请呼叫服务员', armBtn: '再点一次', armCall: '再点一次即可呼叫服务员', armCancel: '再点一次即可取消呼叫', infoSys: '数字服务员助手 — JET MEDIA 系统', infoJoin: '接入您的餐厅', infoJoinHint: '留下您的姓名和电话，我们会回电。', infoSend: '发送', infoThanks: '谢谢！我们会尽快回电。', infoDevice: '设备', infoVersion: '版本', infoOnline: '在线', infoOffline: '无连接', stConfirmed: '已确认', stCooking: '制作中', stReady: '✅ 已做好——马上送到', stServed: '🍽 已上菜 · 请慢用', stPaid: '✓ 订单已付款 · 谢谢！', mSearch: '搜索：汤、虾、#辣…', mSearchShort: '搜索', mFound: '找到', mNone: '没有找到——请询问服务员 🙂', mg_food: '菜品', mg_bar: '饮品', mg_sweet: '甜点', ostPending: '⏳ 等待服务员确认', ostCooking: '🍳 您的订单正在制作 · {m} 分钟', ostVoid: '✕ 订单已取消', ostReady: '✅ 已做好——马上送到', phoneOrder: '手机点餐', qrTitle: '用自己的手机点餐', qrText: '用手机相机扫描——自己浏览菜单并点餐。同桌每个人都可以加入。', qrHint: '几位一起？每个人都可以用自己的手机点餐', phonesOn: '已连接手机', joinHi: '欢迎！', joinName: '您怎么称呼？（可选——服务员会看到）', joinGo: '继续', joinSkip: '跳过', you: '您', guest: '客人', billAsk: '哪个账单？', myBill: '我的账单', tableBill: '整桌账单', byGuests: '按客人', ended: '本桌的用餐已结束。如需点餐，请扫描您桌上平板电脑的二维码。', phoneOff: '此手机已与本桌断开。如需点餐，请扫描您桌上平板电脑的二维码。', callOn: '🔔 已呼叫服务员', billOn: '🧾 已请求结账', orderOn: '🍽 订单已发送给服务员', comingBar: '🤵 服务员正在过来', whyQ: '为什么取消？', whyCame: '服务员已来', whyCameBill: '账单已送到', whyWaited: '等太久了', whyNo: '不需要了', whyMistake: '按错了', whyThanks: '谢谢！', priceAsk: '价格请咨询服务员', priceFrom: '{p}起', pickRange: '选{a}–{b}个', viewTag: '预览', pmore: '更多：{g}', pickRemind: '还要加点吗？请选择“{g}”，或再次点击“添加”', viewNote: '预览模式 — 不发送订单和呼叫', pickN: '选{a}个', pickMax: '最多选{n}个', pickNeed: '“{g}”至少选{n}个', pickOne: '请选择：{g}', upTestTag: '推荐测试至 {t}', upNewGuest: '新客人', pickUpTo: '最多{a}', topupHint: '按所选中最贵的计价', upDefault: '搭配推荐', upTogether: '经常一起点', upSheetT: '还要加点什么吗？', upSend: '发送订单', upBack: '← 返回订单', upNo: '不用了，谢谢', askBtn: '🙋 询问服务员', askHint: '如需点单，请联系工作人员', askSent: '服务员马上就来', codeL: '编号', cancelCall: '✕ 取消呼叫', cancelBill: '✕ 取消结账', cancelled: '呼叫已取消', leadName: '您的姓名', leadPhone: '电话', leadBad: '请输入电话号码', orderByPromo: '参加此优惠', orderPromo: '立即点单', table: '桌', call: '呼叫服务员', bill: '结账', cart: '订单', send: '发送给服务员', empty: '订单为空', total: '合计',
+  zh: { came: '服务员已到', cameBill: '账单已送到', armCame: '如果服务员已在桌旁，请再点一次', armCameBill: '如果账单已送到，请再点一次', cameOk: '好的，呼叫已关闭', soldAsk: '服务员请确认：客人点了{d}吗？', soldYes: '是', soldNo: '否', stTill: '✅ 服务员已接单', callSoon: '服务员已收到您的呼叫', callLock: '呼叫已发送，服务员会过来', orderFail: '订单未被接受，请呼叫服务员', armBtn: '再点一次', armCall: '再点一次即可呼叫服务员', armCancel: '再点一次即可取消呼叫', infoSys: '数字服务员助手 — JET MEDIA 系统', infoJoin: '接入您的餐厅', infoJoinHint: '留下您的姓名和电话，我们会回电。', infoSend: '发送', infoThanks: '谢谢！我们会尽快回电。', infoDevice: '设备', infoVersion: '版本', infoOnline: '在线', infoOffline: '无连接', stConfirmed: '已确认', stCooking: '制作中', stReady: '✅ 已做好——马上送到', stServed: '🍽 已上菜 · 请慢用', stPaid: '✓ 订单已付款 · 谢谢！', mSearch: '搜索：汤、虾、#辣…', mSearchShort: '搜索', mFound: '找到', mNone: '没有找到——请询问服务员 🙂', mg_food: '菜品', mg_bar: '饮品', mg_sweet: '甜点', ostPending: '⏳ 等待服务员确认', ostCooking: '🍳 您的订单正在制作 · {m} 分钟', ostVoid: '✕ 订单已取消', ostReady: '✅ 已做好——马上送到', phoneOrder: '手机点餐', qrTitle: '用自己的手机点餐', qrText: '用手机相机扫描——自己浏览菜单并点餐。同桌每个人都可以加入。', qrHint: '几位一起？每个人都可以用自己的手机点餐', phonesOn: '已连接手机', joinHi: '欢迎！', joinName: '您怎么称呼？（可选——服务员会看到）', joinGo: '继续', joinSkip: '跳过', you: '您', guest: '客人', billAsk: '哪个账单？', myBill: '我的账单', tableBill: '整桌账单', byGuests: '按客人', ended: '本桌的用餐已结束。如需点餐，请扫描您桌上平板电脑的二维码。', phoneOff: '此手机已与本桌断开。如需点餐，请扫描您桌上平板电脑的二维码。', callOn: '🔔 已呼叫服务员', billOn: '🧾 已请求结账', orderOn: '🍽 订单已发送给服务员', comingBar: '🤵 服务员正在过来', whyQ: '为什么取消？', whyCame: '服务员已来', whyCameBill: '账单已送到', whyWaited: '等太久了', whyNo: '不需要了', whyMistake: '按错了', whyThanks: '谢谢！', priceAsk: '价格请咨询服务员', priceFrom: '{p}起', pickRange: '选{a}–{b}个', viewTag: '预览', pmore: '更多：{g}', pickRemind: '还要加点吗？请选择“{g}”，或再次点击“添加”', viewNote: '预览模式 — 不发送订单和呼叫', pickN: '选{a}个', pickMax: '最多选{n}个', pickNeed: '“{g}”至少选{n}个', pickOne: '请选择：{g}', upTestTag: '推荐测试至 {t}', upNewGuest: '新客人', pickUpTo: '最多{a}', topupHint: '按所选中最贵的计价', upDefault: '搭配推荐', upTogether: '经常一起点', upSheetT: '还要加点什么吗？', upSend: '发送订单', upBack: '← 返回订单', upNo: '不用了，谢谢', askBtn: '🙋 询问服务员', askHint: '如需点单，请联系工作人员', askSent: '服务员马上就来', codeL: '编号', cancelCall: '✕ 取消呼叫', cancelBill: '✕ 取消结账', cancelled: '呼叫已取消', leadName: '您的姓名', leadPhone: '电话', leadBad: '请输入电话号码', orderByPromo: '参加此优惠', orderPromo: '立即点单', table: '桌', call: '呼叫服务员', bill: '结账', cart: '订单', send: '发送给服务员', empty: '订单为空', total: '合计',
         sent: '订单已发送，服务员将前来确认', called: '已呼叫服务员', coming: '服务员马上就来',
         confirmed: '订单已确认', add: '添加', close: '关闭', ordered: '已点',
         pending: '待确认', rejected: '已取消', day: '★ 今日推荐', menu: '查看菜单', ad: '广告',
@@ -715,7 +727,7 @@ function onState(s) {
     var first = !state;
     if (MPREVIEW) { s.calls = []; s.orders = []; } // предпросмотр в ЛК: без вызовов и заказов этого стола
     // стол закрыли (гости ушли) — язык ресторана по умолчанию и пустая корзина для следующих гостей
-    if (!PHONE && state && s.visit && state.visit !== undefined && s.visit !== state.visit) { lang = null; cart = {}; UP = upFresh(); upHide(); }
+    if (!PHONE && state && s.visit && state.visit !== undefined && s.visit !== state.visit) { lang = null; cart = {}; SAW = {}; UP = upFresh(); upHide(); }
     state = s;
     // после перезагрузки страницы (вышла новая версия) — язык гостя этого же визита, если касались недавно
     if (first && !PHONE) {
@@ -964,7 +976,7 @@ function upTestBadge() {
     el = document.createElement('button');
     el.id = 'upTest';
     el.style.cssText = 'position:fixed;left:8px;bottom:34px;z-index:61;background:#6a1b9a;color:#fff;border:0;font:700 14px system-ui;padding:8px 12px;border-radius:10px;opacity:.95';
-    el.onclick = function () { cart = {}; UP = upFresh(); upHide(); saveCart(); $('cart').className = 'overlay'; renderAll(); toast(t('upNewGuest')); };
+    el.onclick = function () { cart = {}; SAW = {}; UP = upFresh(); upHide(); saveCart(); $('cart').className = 'overlay'; renderAll(); toast(t('upNewGuest')); };
     document.body.appendChild(el);
   }
   var d = new Date(U.test), hm = (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
@@ -1190,7 +1202,41 @@ var CART_KEY = 'jmCart:' + (KEY || D), cartSaved = '';
 // карусели (slide), из подсказки (hint), по совету персонажа (av), из раздела «Блюдо дня» (day). Уходит вместе с заказом.
 // Нажали «Заказать» на слайде или «Показать блюдо» у персонажа, а добавили чуть позже из меню — источник тот же (UP.hot, 30 минут)
 var VIA = {};
-function hotFrom(id, src) { UP.hot[id] = { s: src, t: Date.now() }; }
+function hotFrom(id, src) { UP.hot[id] = { s: src, t: Date.now() }; sawDish(id, src, 'tap'); }
+// Что гость видел перед вызовом официанта: увидел акцию или блюдо, но заказал не с планшета, а голосом (в систему заказ не
+// попадёт). Уходит вместе с вызовом: [{ id, s — откуда, w — как }]. w: cart — лежит в корзине, tap — нажал «Заказать» на
+// слайде или «Показать блюдо», open — открыл карточку, advice — посоветовал персонаж, screen — слайд на экране в момент
+// вызова. Берём что-то одно, самое явное за 5 минут (в корзине — всё, что пришло из показа)
+var SAW = {}, SAW_MS = 5 * 60000;
+function sawDish(id, src, w) { if (id) SAW[id] = { s: src, w: w, t: Date.now() }; }
+function sawFresh(id) { return SAW[id] && Date.now() - SAW[id].t < SAW_MS ? SAW[id] : null; }
+function sawOpen(id, src) {
+  if (sawFresh(id)) { SAW[id].t = Date.now(); if (SAW[id].w === 'advice') SAW[id].w = 'open'; return; }
+  var s = src === 'day' ? 'day' : /^promo-/.test(id) ? 'promo' : UP.open && UP.open.id === id ? 'hint' : '';
+  if (s) sawDish(id, s, 'open');
+}
+function sawBefore(item, how) {
+  var out = [], best = null, x, k, id, s;
+  if (item) { // «Спросить официанта» у самого блюда
+    x = sawFresh(item);
+    s = x ? x.s : /^promo-/.test(item) ? 'promo' : (MENU[item] || {}).dayDish ? 'day' : '';
+    return s ? [{ id: item, s: s, w: 'open' }] : [];
+  }
+  for (k in cart) {
+    id = k.split('|')[0];
+    s = VIA[k] && Object.keys(VIA[k])[0] || (/^promo-/.test(id) ? 'promo' : '');
+    if (s && cart[k] > 0 && !out.some(function (y) { return y.id === id; })) out.push({ id: id, s: s, w: 'cart' });
+  }
+  if (out.length) return out.slice(0, 5);
+  for (id in SAW) {
+    x = sawFresh(id);
+    if (x && (!best || (x.w !== 'advice') > (best.w !== 'advice') || ((x.w !== 'advice') === (best.w !== 'advice') && x.t > best.t))) best = { id: id, s: x.s, w: x.w, t: x.t };
+  }
+  if (best) return [{ id: best.id, s: best.s, w: best.w }];
+  x = how && how.src === 'attract' && !avShowing ? slides()[cIdx] : null;
+  if (x && (x.type === 'promo' || x.type === 'item')) return [{ id: (x.type === 'promo' ? 'promo-' : '') + x.id, s: 'slide', w: 'screen' }];
+  return [];
+}
 function addCart(k, n, src) {
   var id = k.split('|')[0], h = UP.hot[id];
   if ((!src || src === 'day') && h && Date.now() - h.t < 30 * 60000) src = h.s;
@@ -1272,12 +1318,13 @@ function activeCall(type) {
 // Стол закрыли — заказов нет, кнопки обычные
 function orderStat() {
   if (!state || isEntrance()) return null;
-  var all = state.orders || [], live = all.filter(function (o) { return o.status !== 'rejected'; });
+  var all = state.orders || [], live = all.filter(function (o) { return o.status !== 'rejected' || o.till; });
   if (!all.length) return null;
-  var open = live.filter(function (o) { return !o.servedAt; });
+  var open = live.filter(function (o) { return !o.servedAt && !o.till; });
   if (!live.length) return { kind: 'void', text: t('ostVoid') };
   if (!open.length) {
-    var paid = live.every(function (o) { return o.paidAt || o.items.every(function (i) { return i.paidAt; }); });
+    if (live.every(function (o) { return o.till; })) return { kind: 'served', text: t('stTill') };
+    var paid = live.every(function (o) { return o.till || o.paidAt || o.items.every(function (i) { return i.paidAt; }); });
     return paid ? { kind: 'paid', text: t('stPaid') } : { kind: 'served', text: t('stServed') };
   }
   var kind = open.some(function (o) { return o.status === 'pending'; }) ? 'pending' : open.some(function (o) { return !o.readyAt; }) ? 'cooking' : 'ready';
@@ -1362,10 +1409,30 @@ function cameTap(onBtn) {
     CAME.busy = false;
     state.calls = state.calls.filter(function (x) { return j.ids.indexOf(x.id) < 0; });
     pendingOrders().forEach(function (x) { x.ackAt = x.ackAt || Date.now(); x.came = Date.now(); });
-    toast(t('cameOk'));
+    SAW = {};
+    if (j.ask) soldAsk(j.ask); else toast(t('cameOk'));
     renderFooter();
     load();
   }).catch(function () { back('offline'); });
+}
+// Перед вызовом гость видел акцию или блюдо: после «Официант подошёл» 10 секунд спрашиваем официанта, заказали ли его, —
+// такой заказ проходит только через кассу. Не ответил — ничего не держим, допродажа остаётся «возможной»
+var soldTimer = null;
+function soldHide() { clearTimeout(soldTimer); $('sold').style.display = 'none'; }
+function soldAsk(a) {
+  var at = Date.now(), names = a.items.map(function (n) { return '«' + tr(n).replace(/^[^:]{1,20}\d+\s*:\s*/, '') + '»'; }).join(', ');
+  $('sold').innerHTML = '<small>✓ ' + esc(t('cameOk')) + '</small><b>' + esc(t('soldAsk').replace('{d}', names)) + '</b>' +
+    '<div><button data-sold="1">✓ ' + esc(t('soldYes')) + '</button><button class="no" data-sold="0">✕ ' + esc(t('soldNo')) + '</button></div><i></i>';
+  $('sold').style.display = 'block';
+  clearTimeout(soldTimer);
+  soldTimer = setTimeout(soldHide, 10000);
+  $('sold').onclick = function (e) {
+    e.stopPropagation();
+    var b = e.target.closest('button');
+    if (!b || Date.now() - at < 700) return; // ещё стучат по полосе вверху — это не ответ
+    soldHide();
+    post('/api/guest/sold', { id: a.id, yes: b.dataset.sold === '1' }).catch(function () {});
+  };
 }
 // Полоса уже погасла, а по ней ещё стучат: эти касания не должны открыть то, что под ней (номер стола, языки, меню)
 document.addEventListener('click', function (e) {
@@ -1448,6 +1515,7 @@ function cartTotal() {
 var pick = null;
 function openOptions(id, detail, src) {
   var i = MENU[id];
+  sawOpen(id, src);
   pick = { detail: !!detail, src: src || '', id: id, opt: (i.options || []).length ? i.options[0].key : '', mods: [], qty: 1, seen: {}, asked: false, remind: -1, need: false };
   (i.groups || []).forEach(function (g) {
     var d = g.opts.filter(function (o) { return o.def; });
@@ -1554,7 +1622,7 @@ function renderCart() {
       '<span class="price">' + money(l.price * cart[k]) + '</span></div>';
   }).join('');
   // Уже отправленные заказы: каждое блюдо отдельной строкой с ценой, итог заказа и итог по столу
-  var active = state.orders.filter(function (o) { return o.status !== 'rejected'; });
+  var active = state.orders.filter(function (o) { return o.status !== 'rejected' || o.till; });
   var grand = active.reduce(function (s, o) { return s + o.total; }, 0);
   var many = manyGuests(), byGuest = {};
   active.forEach(function (o) { o.items.forEach(function (i) { var g = i.g || o.guest || 1; byGuest[g] = (byGuest[g] || 0) + i.price * i.qty; }); });
@@ -1582,7 +1650,7 @@ function renderCart() {
 // Статус заказа для гостя цветом: ждёт подтверждения → подтверждён → готовится → готово (без таймера)
 function orderStatus(o) {
   // оплачен — главное для гостя: «✓ Заказ оплачен», даже если до этого было «Подано»
-  var st = o.status === 'rejected' ? 'rejected' : o.paidAt ? 'stPaid' : o.servedAt ? 'stServed' : o.status === 'pending' ? 'pending'
+  var st = o.till ? 'stTill' : o.status === 'rejected' ? 'rejected' : o.paidAt ? 'stPaid' : o.servedAt ? 'stServed' : o.status === 'pending' ? 'pending'
     : o.readyAt ? 'stReady' : 'stCooking';
   return '<span class="gst gst-' + st + '">' + esc(t(st)) + '</span>';
 }
@@ -1627,7 +1695,7 @@ function upGroup() {
 }
 function upOrdered() {
   var ids = {};
-  (state.orders || []).forEach(function (o) { if (o.status !== 'rejected') o.items.forEach(function (i) { ids[i.id] = 1; }); });
+  (state.orders || []).forEach(function (o) { if (o.status !== 'rejected' || o.till) o.items.forEach(function (i) { ids[i.id] = 1; }); });
   return ids;
 }
 function upPrice(i) {
@@ -1823,7 +1891,7 @@ function sendOrder() {
   // нет связи — заказ встаёт в очередь и уйдёт сам; корзина очищается, как после отправки
   var queued = function () {
     enqueue('/api/guest/order', body);
-    cart = {};
+    cart = {}; SAW = {};
     $('cart').className = 'overlay';
     toast(t('queued'));
     renderAll();
@@ -1831,7 +1899,7 @@ function sendOrder() {
   if (!online) { queued(); sending = false; flushOutbox(); return; }
   post('/api/guest/order', body).then(function (o) {
     if (!o.id) { toast(t('orderFail')); load(); return; }
-    cart = {};
+    cart = {}; SAW = {};
     UP.sheetDone = false;
     seen[o.id] = o.status + '|';
     $('cart').className = 'overlay';
@@ -1848,6 +1916,7 @@ function call(type, scope, item, how) {
   var body = { type: type, scope: scope || '', rid: newRid() };
   if (item) body.item = item; // «Спросить официанта» у блюда — официант видит, какое блюдо
   callTapAt[type] = Date.now();
+  if (type === 'waiter') { var saw = sawBefore(item, how); if (saw.length) body.saw = saw; }
   if (how) body.how = how; // как нажали (откуда, касания перед этим) — для разбора «стол сам вызвал официанта»
   var queued = function () {
     var same = outbox.some(function (x) { return x.path === '/api/guest/call' && x.body.type === type && x.body.scope === body.scope; });
@@ -2455,6 +2524,7 @@ function recommendNode(tag) {
   if (!dish) return { say: t('noDish'), buttons: [{ label: t('call'), go: 'waiter' }, { label: t('prev'), go: 'hello' }] };
   avSuggested.push(dish.id);
   gEvent('av_rec', dish.id);
+  if (!sawFresh(dish.id)) sawDish(dish.id, 'av', 'advice');
   // Цену не произносим — она на карточке блюда; фраза — случайный вариант из пакета персонажа
   // у строки акции в меню название «Акция 4: …» — вслух говорим только само название
   var nm = tr(dish.name);
@@ -2751,7 +2821,7 @@ function armTap(key, hint, btn, min) {
 setInterval(function () {
   if (!state || PHONE) return;
   var now = Date.now(), idle = now - lastTouch, ds = state.display || {}, tm = state.timers || {}, changed = false;
-  if (cartCount() && idle > (tm.cartMin || 10) * 60000) { cart = {}; $('cart').className = 'overlay'; changed = true; }
+  if (cartCount() && idle > (tm.cartMin || 10) * 60000) { cart = {}; SAW = {}; $('cart').className = 'overlay'; changed = true; }
   if (lang !== defLang() && idle > (tm.langMin || 120) * 60000) { lang = defLang(); changed = true; }
   if (changed) renderAll();
   var visible = $('attract').style.display === 'block';

@@ -2294,6 +2294,23 @@ function cleanHow(h) {
   return Object.keys(o).length ? o : undefined;
 }
 
+// Что гость видел перед вызовом официанта (планшет присылает с вызовом): [блюдо или акция, откуда, как, цена одной порции].
+// Заказ голосом в систему не попадает — в отчёте «Допродажи» это «возможные» (или точные, если официант подтвердил)
+const SAW_HOW = new Set(['cart', 'tap', 'open', 'advice', 'screen']);
+function sawItem(r, id) {
+  const p = (r.promos || []).find((x) => x.active && `promo-${x.id}` === id), m = (r.menu || []).find((i) => i.id === id && onMenu(i));
+  if (!m && !p) return null;
+  const opts = (m?.options || []).map((o) => Number(o.price)).filter((x) => x > 0);
+  return { name: m?.name || { ru: p.name || '' }, price: (p && promoPrice(p).price) || (opts.length ? Math.min(...opts) : Number(m?.price)) || 0 };
+}
+function cleanSaw(r, list) {
+  const out = [];
+  for (const x of (Array.isArray(list) ? list : []).slice(0, 5)) {
+    const id = String(x?.id || ''), it = (VIA_SRC.includes(x?.s) || x?.s === 'promo') && SAW_HOW.has(x.w) && !out.some((y) => y[0] === id) && sawItem(r, id);
+    if (it) out.push([id, x.s, x.w, it.price]);
+  }
+  return out.length ? out : undefined;
+}
 function guestCall(b) {
   const t = guestOf(b);
   if (!t) throw fail(400, 'device is not assigned');
@@ -2305,17 +2322,18 @@ function guestCall(b) {
   let c = openAt(db.calls, t.r, t.table).find((x) => x.type === b.type && x.status !== 'done' && (x.scope || 0) === scope);
   // «Спросить официанта» у блюда с заказом через официанта: в вызове — какое блюдо
   const m = b.type === 'waiter' && b.item ? (t.r.menu || []).find((x) => x.id === b.item && onMenu(x)) : null;
-  const about = m ? { id: m.id, name: m.name } : null;
+  const about = m ? { id: m.id, name: m.name } : null, saw = b.type === 'waiter' ? cleanSaw(t.r, b.saw) : undefined;
   if (c && about) { c.about = about; c.notifiedAt = 0; }
   if (!c) {
     if (tableIsFree(t.r, t.table)) logEvent(t.r.id, 'open', { table: t.table });
-    c = { id: uid(), restaurantId: t.r.id, table: t.table, type: b.type, status: 'new', at: Date.now(), guest: t.n, guestName: t.name, scope, ...(rid ? { rid } : {}), ...(about ? { about } : {}) };
+    c = { id: uid(), restaurantId: t.r.id, table: t.table, type: b.type, status: 'new', at: Date.now(), guest: t.n, guestName: t.name, scope, ...(rid ? { rid } : {}), ...(about ? { about } : {}), ...(saw ? { saw } : {}) };
     db.calls.push(c);
     logEvent(t.r.id, 'call', { id: c.id, table: t.table, dev: t.dev || undefined, type: b.type, lang: b.lang, guest: t.n, phone: t.phone ? 1 : undefined,
-      ...(about ? { item: about.id } : {}), how: cleanHow(b.how) });
-  } else if (Date.now() - (c.notifiedAt || 0) > 20_000) {
+      ...(about ? { item: about.id } : {}), saw, how: cleanHow(b.how) });
+  } else if (Date.now() - (c.notifiedAt || 0) > 20_000 || (saw && !c.saw)) {
     // вызов уже открыт (официант мог нажать «Иду»), а со стола нажали снова — официанты получат уведомление ещё раз
-    logEvent(t.r.id, 'call_again', { id: c.id, table: t.table, dev: t.dev || undefined, type: c.type, status: c.status, ms: Date.now() - c.at, how: cleanHow(b.how) });
+    logEvent(t.r.id, 'call_again', { id: c.id, table: t.table, dev: t.dev || undefined, type: c.type, status: c.status, ms: Date.now() - c.at, ...(saw && !c.saw ? { saw } : {}), how: cleanHow(b.how) });
+    if (saw) c.saw ||= saw;
   }
   touchTable(t.r, t.table);
   // Гость нажал ещё раз — напоминаем, но не чаще раза в 20 секунд
@@ -2386,7 +2404,22 @@ function guestCame(b) {
   }
   touchTable(t.r, t.table);
   save();
-  return { ids: mine.map((c) => c.id) };
+  // перед вызовом видели акцию или блюдо, а с планшета его не заказали — планшет спросит официанта
+  const c = mine.find((x) => x.type === 'waiter' && x.saw && x.sold === undefined);
+  const had = c && new Set(openAt(db.orders, t.r, t.table).filter((o) => o.status !== 'rejected' || o.till).flatMap((o) => o.items.map((i) => i.id)));
+  const items = c ? c.saw.filter(([id]) => !had.has(id)).map(([id]) => sawItem(t.r, id)?.name).filter(Boolean) : [];
+  return { ids: mine.map((x) => x.id), ...(items.length ? { ask: { id: c.id, items } } : {}) };
+}
+// Ответ официанта на планшете: «Заказали „Десерты“?» — да или нет. Один раз и не позже 10 минут
+function guestSold(b) {
+  const t = guestOf(b);
+  if (!t) throw fail(400, 'device is not assigned');
+  const c = db.calls.find((x) => x.id === b.id && x.restaurantId === t.r.id && x.table === t.table && x.saw && x.came);
+  if (!c || c.sold !== undefined || Date.now() - c.came > 600_000) return {};
+  c.sold = b.yes ? 1 : 0;
+  logEvent(t.r.id, 'call_sold', { id: c.id, table: t.table, dev: t.dev || undefined, yes: c.sold });
+  save();
+  return {};
 }
 // Гость отменил вызов (нажал по ошибке): вызов пропадает у официантов. Случайный вызов за свободным
 // столом — стол снова свободен
@@ -2758,7 +2791,7 @@ function kitchenState(b, q) {
       return {
         id: o.id, table: o.table, at: o.cookFrom || o.confirmedAt || o.at, readyAt: o.readyAt || 0, editedAt: o.editedAt || 0, readyBy: o.readyBy || '',
         editedBy: o.editedBy || '', changed, items, removed: !!o.removedAt,
-        cancelled: o.cancelledAt ? { by: o.cancelledBy || '', note: o.cancelNote || '' } : null,
+        cancelled: o.cancelledAt ? { by: o.cancelledBy || '', note: o.cancelNote || '', ...(o.till ? { till: 1 } : {}) } : null,
         redo: redo ? { by: redo.by, note: redo.note || '' } : null,
       };
     }),
@@ -3089,10 +3122,11 @@ function staffActionDo(b) {
     if (!x) throw fail(400, 'bad action');
     if (x.paidAt || x.items.some((i) => i.paidAt)) throw fail(400, 'Заказ уже оплачен — отменить нельзя');
     if (x.servedAt && member.role !== 'manager') throw fail(403, 'Заказ уже подан — отменить может только менеджер');
-    const now = Date.now(), note = noteOf(b);
-    Object.assign(x, { status: 'rejected', rejectedAt: now, cancelledAt: now, cancelledBy: member.name, cancelNote: note, by: member.name });
-    hist(x, 'cancel', member.name, { note });
-    logEvent(r.id, 'order_cancel', { ...who, id: x.id, table: x.table, total: x.total, note });
+    // till — «Пробил через кассу»: из счёта заказ уходит так же, но гость его получит — в статистике он остаётся
+    const now = Date.now(), note = noteOf(b), till = b.till ? { till: 1 } : {};
+    Object.assign(x, { status: 'rejected', rejectedAt: now, cancelledAt: now, cancelledBy: member.name, cancelNote: note, by: member.name, ...till });
+    hist(x, b.till ? 'till' : 'cancel', member.name, { note });
+    logEvent(r.id, 'order_cancel', { ...who, id: x.id, table: x.table, total: x.total, note, ...till });
   } else if (b.kind === 'order' && b.action === 'paid') {
     // Оплачен один счёт стола; стол остаётся открытым, пока его не закроют
     const x = db.orders.find((y) => y.id === b.id && y.restaurantId === r.id && !y.closed && y.status !== 'rejected');
@@ -3140,8 +3174,10 @@ function staffActionDo(b) {
     }
     if (b.kind === 'order') {
       ackOrder(x);
-      if (status === 'rejected') logEvent(r.id, 'order_reject', { ...who, id: x.id, table: x.table });
-      if (x.status !== status) hist(x, status === 'confirmed' ? 'confirm' : 'reject', member.name);
+      const note = status === 'rejected' ? noteOf(b) : '', till = status === 'rejected' && b.till ? { till: 1 } : {};
+      if (status === 'rejected') logEvent(r.id, 'order_reject', { ...who, id: x.id, table: x.table, ...(note ? { note } : {}), ...till });
+      if (x.status !== status) hist(x, status === 'confirmed' ? 'confirm' : till.till ? 'till' : 'reject', member.name, note ? { note } : {});
+      Object.assign(x, till);
     }
     Object.assign(x, { status, by: member.name, [`${status}At`]: Date.now() });
     if (status === 'confirmed') x.kitchenItems = kitchenSnap(x);
@@ -5325,6 +5361,7 @@ const PUBLIC = {
   'POST /api/guest/call': guestCall,
   'POST /api/guest/cancel': guestCancel,
   'POST /api/guest/came': guestCame,
+  'POST /api/guest/sold': guestSold,
   'POST /api/guest/cancel-why': guestCancelWhy,
   'POST /api/guest/join': guestJoin,
   'GET /api/version': () => ({ version: VERSION, instance: INSTANCE }),
