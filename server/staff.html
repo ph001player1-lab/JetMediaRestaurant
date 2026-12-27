@@ -1823,7 +1823,7 @@ function showTab(id) {
   if (id === 'tGuide') { openGuide(); return; }
   if (id === 'tStats') {
     JetStats.mount($('tStats'), {
-      lang, load: (from, to, r, tests) => api(`/api/manager/stats?token=${encodeURIComponent(token)}&from=${from}&to=${to}&tests=${tests ? 1 : 0}`).catch((e) => ({ error: e.message })),
+      lang, load: (q) => api(`/api/manager/stats?${new URLSearchParams({ ...q, token })}`), savePdf: (b) => api('/api/manager/stats/pdf', { ...b, token }, null, 60000),
       markVisit: (ids, test, r, label) => api('/api/manager/restaurant', { token, testVisit: { ids, test, label } }),
     });
     return;

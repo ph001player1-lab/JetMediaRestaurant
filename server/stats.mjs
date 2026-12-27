@@ -392,14 +392,60 @@ function boostSales(ev, r, onSale, onOrder = () => {}) {
   }
   for (const x of waiterSales(ev)) if (x.ok) onSale(x.e, x.id, 'waiter', 1, x.p, false);
 }
-const boostSum = (ev, r) => { const s = { sum: 0, est: 0 }; boostSales(ev, r, (e, id, k, q, p, est) => { s[est ? 'est' : 'sum'] += q * (p || 0); }); return s; };
+const boostSum = (ev, r) => { const s = { base: 0, sum: 0, est: 0 }; boostSales(ev, r, (e, id, k, q, p, est) => { s[est ? 'est' : 'sum'] += q * (p || 0); if (k === 'waiter') s.base += p || 0; }, (e) => { s.base += e.total || 0; }); return s; };
+
+// С чем сравниваем период: месяц (kind 'm') — с прошлым календарным, неделю ('w') — с прошлой, свои даты — с таким же отрезком перед ними.
+// Период ещё идёт — берём столько же прошедшего времени: 10 января, 14:00 — с 1–10 декабря до 14:00
+export function cmpRange(from, to, kind, now = Date.now()) {
+  const d = new Date(from + TZ_MS);
+  const start = kind === 'm' ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1) - TZ_MS : from - (kind === 'w' ? 7 * 864e5 : to - from);
+  return { from: start, to: to <= now ? from : Math.min(from, start + Math.max(0, now - from)) };
+}
+// Первый день, когда планшеты ресторана вышли на связь (счётчики опроса не чистятся, поэтому день не меняется — запоминаем)
+const startDays = new WeakMap();
+function startDay(r, stats) {
+  if (!startDays.has(stats)) startDays.set(stats, {});
+  const known = startDays.get(stats), pre = `up|${r.id}|`;
+  if (!known[r.id]) for (const k of Object.keys(stats)) if (k.startsWith(pre) && (!known[r.id] || k.slice(-10) < known[r.id])) known[r.id] = k.slice(-10);
+  return known[r.id] || '';
+}
+// Прошлый период годится для сравнения, только если он учтён целиком: ресторан уже работал, данные не тестовые,
+// и планшеты включали хотя бы две трети дней. Иначе «−24%» — это про неполный учёт, а не про ресторан
+function fairCmp(r, c, stats, ctx, tests) {
+  const first = startDay(r, stats), days = daysIn(c.from, c.to);
+  if (!first || first > thDay(c.from) || (!tests && ctx.before > c.from) || !days.length) return false;
+  return days.filter((d) => (stats[`up|${r.id}|${d}`] || 0) >= 240).length * 3 >= days.length * 2;
+}
+// DEMO — планшеты для показа клиентам: в общие суммы по всем ресторанам не входит
+const isDemo = (r) => /^demo$/i.test((r?.name || '').trim());
+
+// Плитки месяцев и недель: по каждому дню за год — [заказов, сумма, допродажи точно, оценка сверху]. Месяцы и недели
+// страница складывает сама. first — с какого дня есть настоящие данные
+export function periodDays({ log, db, rids, tests, dayFrom = () => null, now = Date.now() }) {
+  const d = new Date(now + TZ_MS), from = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 11, 1) - TZ_MS, days = {};
+  let rests = [...rids].map((id) => db.restaurants[id]).filter(Boolean), first = '';
+  if (rests.length > 1) rests = rests.filter((r) => !isDemo(r));
+  const ctxs = Object.fromEntries(rests.map((r) => [r.id, testCtx(r, dayFrom(r))]));
+  const raw = finalOrders(log.read(from, now, new Set(rests.map((r) => r.id)))), ev = tests ? raw : realOnly(raw, ctxs), by = {};
+  for (const e of ev) (by[e.r] ??= []).push(e);
+  const at = (e) => (days[thDay(e.t)] ??= [0, 0, 0, 0]);
+  for (const r of rests) {
+    const mine = by[r.id];
+    if (!mine) continue;
+    boostSales(mine, r, (e, id, k, q, p, est) => { const x = at(e); x[est ? 3 : 2] += q * (p || 0); if (k === 'waiter') x[1] += p || 0; },
+      (e) => { const x = at(e); x[0]++; x[1] += e.total || 0; });
+    const real = [startDay(r, db.stats) || thDay(mine[0].t), !tests && ctxs[r.id].before ? thDay(ctxs[r.id].before) : '', thDay(from)].sort().pop();
+    if (!first || real < first) first = real;
+  }
+  return { first: first || thDay(now), days };
+}
 
 // По дням: допродажи (точно и оценка), заказы гостей и часы работы планшетов (опрос раз в 15 секунд). low — планшеты
 // работали меньше 60% обычного дня или их не включали. Обычный день — середина за период и 30 дней до него: если планшеты
 // перестали включать, «обычным» это не станет. Сегодня ещё не закончилось — не сравниваем
 function boostDays(ev, r, stats, days, devs) {
   const by = Object.fromEntries(days.map((d) => [d, { d, sum: 0, est: 0, qty: 0, orders: 0, guest: 0 }])), today = thDay();
-  boostSales(ev, r, (e, id, k, q, p, est) => { const x = by[thDay(e.t)]; if (x) { x[est ? 'est' : 'sum'] += q * (p || 0); x.qty += q; } },
+  boostSales(ev, r, (e, id, k, q, p, est) => { const x = by[thDay(e.t)]; if (x) { x[est ? 'est' : 'sum'] += q * (p || 0); x.qty += q; if (k === 'waiter') x.guest += p || 0; } },
     (e) => { const x = by[thDay(e.t)]; if (x) { x.orders++; x.guest += e.total || 0; } });
   for (const w of waiterSales(ev)) { const x = by[thDay(w.e.t)]; if (x && !w.ok) { x.may = (x.may || 0) + w.p; x.mayN = (x.mayN || 0) + 1; } }
   let list = days.filter((d) => d <= today).map((d) => ({ ...by[d], hours: +(((stats[`up|${r.id}|${d}`] || 0) * 15) / 3600).toFixed(1),
@@ -411,14 +457,14 @@ function boostDays(ev, r, stats, days, devs) {
     .concat(done.map((x) => x.hours)).filter((h) => h >= 1).sort((a, b) => a - b);
   const usual = hs.length ? hs[Math.floor(hs.length / 2)] : 0;
   for (const x of done) if (usual && x.hours < usual * 0.6) x.low = 1;
-  const side = (l) => ({ days: l.length, avg: l.length ? Math.round(l.reduce((a, x) => a + x.sum + x.est, 0) / l.length) : 0 });
+  const side = (l) => ({ days: l.length, avg: l.length ? Math.round(l.reduce((a, x) => a + x.guest, 0) / l.length) : 0 });
   return { list, usual: Math.round(usual), full: side(done.filter((x) => !x.low)), low: side(done.filter((x) => x.low)) };
 }
 
-function boostStats(ev, r, stats, days, devs = [], prev = []) {
+function boostStats(ev, r, stats, days, devs = [], prev = null) {
   const name = dishName(r), zero = () => ({ qty: 0, revenue: 0, orders: 0, estQty: 0, est: 0 });
   const by = Object.fromEntries(BOOST.map((k) => [k, zero()])), total = zero(), dish = {}, seen = new Set();
-  let base = 0, since = 0;
+  let base = 0, since = 0, orders = 0;
   boostSales(ev, r, (e, id, k, q, p, est) => {
     const x = (dish[`${k}|${id}`] ??= { id, k, name: name(id), ...zero() });
     if (k === 'waiter') base += p || 0; // заказ голосом — тоже заказ гостя: доля считается от всего
@@ -427,7 +473,7 @@ function boostStats(ev, r, stats, days, devs = [], prev = []) {
       const o = `${e.id || e.t}|${key}`;
       if (!seen.has(o)) { seen.add(o); box.orders++; }
     }
-  }, (e) => { base += e.total || 0; if (e.via) since ||= e.t; });
+  }, (e) => { orders++; base += e.total || 0; if (e.via) since ||= e.t; });
   const n = (k) => ev.filter((e) => e.k === k && !e.tst).length, taps = {};
   for (const e of ev) if (e.k === 'sl_tap') taps[e.dish] = (taps[e.dish] || 0) + 1;
   // карусель: каждый слайд ресторана — показы, нажатия «Заказать», заказано (и слайды, с которых не заказывают)
@@ -439,9 +485,7 @@ function boostStats(ev, r, stats, days, devs = [], prev = []) {
   const shown = { slide: slides.reduce((a, s) => a + s.imps, 0), hint: n('up_show'), av: n('av_rec'), day: null, promo: null, waiter: null };
   const acts = { slide: n('sl_tap'), hint: n('up_add'), av: n('av_dish') + n('av_add'), day: null, promo: null, waiter: null };
   const sum = total.revenue + total.est;
-  // прошлый такой же период: сравниваем, только если планшеты тогда работали хотя бы две трети дней (иначе «+2000%» ни о чём)
-  const t0 = Date.parse(`${days[0]}T00:00:00+07:00`), was = days.filter((d, i) => (stats[`up|${r.id}|${thDay(t0 - (i + 1) * 864e5)}`] || 0) >= 240).length;
-  return { since, base, total: { ...total, sum, share: base ? +((100 * sum) / base).toFixed(1) : null }, prev: was * 3 >= days.length * 2 ? boostSum(prev, r) : null,
+  return { since, base, orders, total: { ...total, sum, share: base ? +((100 * sum) / base).toFixed(1) : null }, prev: prev && boostSum(prev, r),
     maybe: maybeStats(ev, name), days: boostDays(ev, r, stats, days, devs), rows: BOOST.map((k) => ({ k, shown: shown[k], acts: acts[k], ...by[k] })), slides,
     dishes: Object.values(dish).sort((a, b) => b.revenue + b.est - a.revenue - a.est || b.qty + b.estQty - a.qty - a.estQty).slice(0, 30) };
 }
@@ -623,20 +667,20 @@ function processErrors(ev, visits, ctxs, names = {}, rests = {}, tests = false, 
 const devsOf = (db, r) => Object.values(db.devices || {}).filter((d) => d.restaurantId === r.id);
 
 // Отчёт ресторана (ЛК менеджера и портал при выборе одного ресторана); tests — показать вместе с тестовыми
-export function restaurantReport({ log, db, r, from, to, staffNames, tests, dayFrom = () => null, waitersOf = null }) {
+export function restaurantReport({ log, db, r, from, to, kind, staffNames, tests, dayFrom = () => null, waitersOf = null }) {
   const rids = new Set([r.id]);
   const ctxs = { [r.id]: testCtx(r, dayFrom(r)) };
   const raw = finalOrders(log.read(from, to, rids));
   const ev = tests ? raw : realOnly(raw, ctxs);
-  const prevRaw = finalOrders(log.read(from - (to - from), from, rids));
-  const prev = tests ? prevRaw : realOnly(prevRaw, ctxs);
+  const c = cmpRange(from, to, kind), cmp = fairCmp(r, c, db.stats, ctxs[r.id], tests) ? c : null;
+  const prevRaw = cmp && finalOrders(log.read(c.from, c.to, rids)), prev = cmp && (tests ? prevRaw : realOnly(prevRaw, ctxs));
   const days = tests ? daysIn(from, to) : realDays(daysIn(from, to), ctxs[r.id]);
   const all = visitsOf(raw, ctxs).filter((v) => v.ids.length);
   const testVisits = all.filter((v) => v.why), partVisits = all.filter((v) => v.part);
   // из частично помеченных — только помеченные заказы
   const partOrders = partVisits.flatMap((v) => v.events.filter((e) => e.k === 'order' && ctxs[r.id].marks.has(e.id)));
   return {
-    name: r.name, from, to, tests: !!tests, summary: summary(ev), prev: summary(prev), reaction: reaction(ev), errors: processErrors(ev, all, ctxs, { [r.id]: dishName(r, true) }, {}, tests, waitersOf, { [r.id]: r }),
+    name: r.name, from, to, cmp, tests: !!tests, summary: summary(ev), prev: prev && summary(prev), reaction: reaction(ev), errors: processErrors(ev, all, ctxs, { [r.id]: dishName(r, true) }, {}, tests, waitersOf, { [r.id]: r }),
     excluded: { visits: testVisits.length + partVisits.length, orders: testVisits.reduce((s, v) => s + v.orders, 0) + partOrders.length,
       total: testVisits.reduce((s, v) => s + v.total, 0) + partOrders.reduce((s, e) => s + (e.total || 0), 0) },
     // журнал визитов: последние 300, у каждого — тестовый ли и почему
@@ -651,13 +695,17 @@ export function restaurantReport({ log, db, r, from, to, staffNames, tests, dayF
 }
 
 // Сеть (портал): по ресторанам, реклама, устройства, расход голоса ElevenLabs
-export function networkReport({ log, db, rids, from, to, tests, dayFrom = () => null, waitersOf = null }) {
+export function networkReport({ log, db, rids, from, to, kind, tests, dayFrom = () => null, waitersOf = null }) {
   const days = daysIn(from, to);
   const rests = [...rids].map((id) => db.restaurants[id]).filter(Boolean);
   const ctxs = Object.fromEntries(rests.map((r) => [r.id, testCtx(r, dayFrom(r))]));
-  const raw = finalOrders(log.read(from, to, rids)), prevRaw = finalOrders(log.read(from - (to - from), from, rids));
+  const raw = finalOrders(log.read(from, to, rids)), c = cmpRange(from, to, kind), prevRaw = finalOrders(log.read(c.from, c.to, rids));
   const ev = tests ? raw : realOnly(raw, ctxs);
   const prev = tests ? prevRaw : realOnly(prevRaw, ctxs);
+  // общие суммы — без DEMO; сравниваем, только если прошлый период учтён целиком у всех ресторанов, которые сейчас работают
+  const demo = new Set(rests.length > 1 ? rests.filter(isDemo).map((r) => r.id) : []), whole = (l) => (demo.size ? l.filter((e) => !demo.has(e.r)) : l);
+  const fair = Object.fromEntries(rests.map((r) => [r.id, fairCmp(r, c, db.stats, ctxs[r.id], tests)])), live = new Set(whole(ev).map((e) => e.r));
+  const cmp = live.size && [...live].every((id) => fair[id]) ? c : null;
   const allVisits = visitsOf(raw, ctxs), errAll = [];
   const network = rests.map((r) => {
     const er = processErrors(ev.filter((e) => e.r === r.id), allVisits.filter((v) => v.r === r.id), ctxs, { [r.id]: dishName(r, true) }, { [r.id]: r.name }, tests, waitersOf, { [r.id]: r });
@@ -667,8 +715,9 @@ export function networkReport({ log, db, rids, from, to, tests, dayFrom = () => 
     const polls = sumCounter(db.stats, `up|${r.id}`, days);
     return {
       id: r.id, name: r.name, ...summary(mine), callMed: reaction(mine).callMed, devices,
-      boost: (({ total, prev: was, days: dd, maybe }) => ({ may: maybe.sum, mayN: maybe.n, n: total.qty, sum: total.revenue, estN: total.estQty, est: total.est, share: total.share, prev: was,
-        days: dd.list.map((x) => ({ d: x.d, v: x.sum + x.est, e: x.est > x.sum ? 1 : undefined, h: x.hours, low: x.low })) }))(boostStats(mine, r, db.stats, days, [], prev.filter((e) => e.r === r.id))),
+      demo: demo.has(r.id) || undefined,
+      boost: (({ base, orders, total, prev: was, days: dd, maybe, rows }) => ({ base, orders, wait: rows.find((x) => x.k === 'waiter').revenue, may: maybe.sum, mayN: maybe.n, n: total.qty, sum: total.revenue, estN: total.estQty, est: total.est, share: total.share, prev: was,
+        days: dd.list.map((x) => ({ d: x.d, g: x.guest, s: x.sum || undefined, e: x.est || undefined, h: x.hours, low: x.low })) }))(boostStats(mine, r, db.stats, days, [], fair[r.id] ? prev.filter((e) => e.r === r.id) : null)),
       adScans: db.ads.reduce((s, a) => s + sumCounter(db.stats, `scan|${a.id}|${r.id}`, days), 0), leads: mine.filter((e) => e.k === 'lead').length,
       // Часов на связи в среднем на одно устройство в день (опрос раз в 15 секунд)
       uptimeH: devices ? +((polls * 15) / 3600 / devices / days.length).toFixed(1) : null,
@@ -707,7 +756,7 @@ export function networkReport({ log, db, rids, from, to, tests, dayFrom = () => 
     adImps: sumCounter(db.stats, `dimp|${d.id}`, days), adScans: sumCounter(db.stats, `dscan|${d.id}`, days),
   })).sort((a, b) => b.revenue - a.revenue || b.adScans + b.leads - (a.adScans + a.leads));
   return {
-    from, to, summary: summary(ev), prev: summary(prev), reaction: reaction(ev), network, ads, devices,
+    from, to, cmp, summary: summary(whole(ev)), prev: cmp && summary(whole(prev)), reaction: reaction(whole(ev)), network, ads, devices,
     // ошибки процесса по всем ресторанам: сколько и на какую сумму, по нажатию — каждый заказ с рестораном
     errors: (() => { const pack = (k) => { const l = errAll.flatMap((x) => x[k].list).sort((a, b) => b.t - a.t);
       return { n: errAll.reduce((a, x) => a + x[k].n, 0), sum: errAll.reduce((a, x) => a + x[k].sum, 0), list: l.slice(0, 80) }; };

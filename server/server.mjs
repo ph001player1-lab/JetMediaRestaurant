@@ -19,7 +19,7 @@ import { fetchMenu, POS_VENDORS } from './menu-sources.mjs';
 import { tgApi, tgSend, tgFindChats } from './telegram.mjs';
 import { THEMES, themeOf } from './themes.mjs';
 import { ELEVEN_MODELS, elevenVoices, elevenUsage, cachedTts, synthesize } from './eleven.mjs';
-import { eventLog, thDay, restaurantReport, networkReport, unmergeMarks, setWhySince, testCtx, finalOrders, realOnly, visitsOf } from './stats.mjs';
+import { eventLog, thDay, restaurantReport, networkReport, periodDays, unmergeMarks, setWhySince, testCtx, finalOrders, realOnly, visitsOf } from './stats.mjs';
 import { analyzeUpsell, networkUpsell, typeOfCat, TYPE_NAMES } from './smart.mjs';
 import { countRequest, selfStats, hostStats } from './sysinfo.mjs';
 import { DISTRICTS, DISTRICT_IDS, OUTLINE, cleanGeo, resolveMapLink } from './geo.mjs';
@@ -659,6 +659,7 @@ function allowed(a, method, p) {
   // общие справочники — кратко, всем, у кого есть хоть какой-то доступ: список ресторанов и схема острова
   if (method === 'GET' && (p === '/api/restaurants' || p === '/api/geo')) return anyAccess(a);
   if (p === '/api/export/link') return permOf(a, 'ads') !== 'none'; // ссылка на ZIP фото — это просмотр
+  if (p === '/api/stats/pdf') return permOf(a, 'stats') !== 'none'; // ссылка на отчёт, который админ и так видит
   const sec = sectionOf(p);
   const pm = sec ? permOf(a, sec) : 'none';
   return pm === 'edit' || (pm === 'read' && method === 'GET');
@@ -1617,6 +1618,7 @@ setInterval(() => {
   for (const k of Object.keys(db.stats)) if (/^(dup|dimp|dscan)\|/.test(k) && k.slice(-10) < old) delete db.stats[k];
   // ключи визитов столов, которыми не пользовались дольше 4 часов
   for (const [k, x] of Object.entries(db.tableKeys)) if (Date.now() - x.last > KEY_IDLE_MS) delete db.tableKeys[k];
+  dropOldReports();
   save();
 }, 864e5);
 
@@ -3645,7 +3647,42 @@ function cleanFloor(f, r) {
 function managerStats(b, q) {
   const { r } = managerSession(q.token);
   const { from, to } = period(q);
-  return restaurantReport({ log: events, db, r, from, to, staffNames: staffNamesOf(r), tests: q.tests === '1', dayFrom, waitersOf });
+  return { ...restaurantReport({ log: events, db, r, from, to, kind: q.k, staffNames: staffNamesOf(r), tests: q.tests === '1', dayFrom, waitersOf }), ...statsDays(q, new Set([r.id])) };
+}
+// Суммы по дням для плиток «месяцы» и «недели» — только когда страница просит (первое открытие, другой ресторан, отметка «Тест»)
+const statsDays = (q, rids) => (q.days === '1' ? { periods: periodDays({ log: events, db, rids, tests: q.tests === '1', dayFrom }) } : {});
+
+// Отчёт в PDF по ссылке — чтобы отправить в WhatsApp или Telegram с компьютера. Файл делает страница статистики, здесь он
+// лежит 30 дней под случайным адресом: открывает любой, у кого есть ссылка, без входа
+const REPORTS_DIR = path.join(DATA_DIR, 'reports'), REPORT_DAYS = 30, REPORT_MAX = 3 * 1024 * 1024;
+function dropOldReports() {
+  const l = Object.entries(db.reportLinks), old = l.filter(([, x]) => x.until < Date.now()).concat(l.sort((a, b) => b[1].until - a[1].until).slice(500));
+  for (const [k] of old) { delete db.reportLinks[k]; fs.rmSync(path.join(REPORTS_DIR, `${k}.pdf`), { force: true }); }
+}
+function saveReport(b, who, rid) {
+  const file = Buffer.from(String(b.pdf || ''), 'base64');
+  if (file.length > REPORT_MAX) throw fail(413, 'Файл отчёта слишком большой');
+  if (file.subarray(0, 5).toString('latin1') !== '%PDF-') throw fail(400, 'Это не PDF');
+  if (Object.values(db.reportLinks).filter((x) => x.by === who && x.at > Date.now() - 864e5).length >= 60) throw fail(429, 'Слишком много ссылок за день — скачайте PDF и отправьте файлом');
+  dropOldReports();
+  const token = crypto.randomBytes(18).toString('base64url'), at = Date.now(), name = String(b.name || 'Отчёт').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim().slice(0, 120) || 'Отчёт';
+  fs.mkdirSync(REPORTS_DIR, { recursive: true });
+  fs.writeFileSync(path.join(REPORTS_DIR, `${token}.pdf`), file);
+  db.reportLinks[token] = { at, until: at + REPORT_DAYS * 864e5, by: who, rid: rid || '', name };
+  save();
+  audit(who, `Статистика: ссылка на отчёт PDF — ${name}`, rid || undefined);
+  return { url: `${PUBLIC_URL}/r/${token}`, until: at + REPORT_DAYS * 864e5 };
+}
+function managerReport(b) {
+  const { r, member } = managerSession(b.token);
+  return saveReport(b, `${member.name} (менеджер)`, r.id);
+}
+function sendReport(res, token) {
+  const l = db.reportLinks[token], f = path.join(REPORTS_DIR, `${token}.pdf`);
+  if (!l || l.until < Date.now() || !fs.existsSync(f)) return send(res, 410, 'Ссылка на отчёт больше не действует — попросите прислать новую', 'text/plain; charset=utf-8');
+  res.writeHead(200, { 'content-type': 'application/pdf', 'content-length': fs.statSync(f).size, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex, nofollow',
+    'content-disposition': `inline; filename="report.pdf"; filename*=UTF-8''${encodeURIComponent(`${l.name}.pdf`).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}` });
+  return fs.createReadStream(f).pipe(res);
 }
 
 async function managerSync(b) {
@@ -5028,12 +5065,14 @@ function admin(method, p, b, me, q) {
     const r = q.r && rids.has(q.r) ? db.restaurants[q.r] : null;
     return {
       restaurants: [...rids].map((id) => ({ id, name: db.restaurants[id].name })),
-      network: networkReport({ log: events, db, rids: r ? new Set([r.id]) : rids, from, to, tests: q.tests === '1', dayFrom, waitersOf }),
-      restaurant: r ? restaurantReport({ log: events, db, r, from, to, staffNames: staffNamesOf(r), tests: q.tests === '1', dayFrom, waitersOf }) : null,
+      network: networkReport({ log: events, db, rids: r ? new Set([r.id]) : rids, from, to, kind: q.k, tests: q.tests === '1', dayFrom, waitersOf }),
+      restaurant: r ? restaurantReport({ log: events, db, r, from, to, kind: q.k, staffNames: staffNamesOf(r), tests: q.tests === '1', dayFrom, waitersOf }) : null,
       // подсказки по сети за 30 дней (ночной расчёт): рестораны (только доступные), районы и что где работает — по типам разделов
       upsellNet: !r && db.upsellNet ? { ...db.upsellNet, rests: db.upsellNet.rests.filter((x) => rids.has(x.id)) } : null,
+      ...statsDays(q, r ? new Set([r.id]) : rids),
     };
   }
+  if (method === 'POST' && p === '/api/stats/pdf') return saveReport(b, me.email, db.restaurants[b.r] && (!scope || scope.has(b.r)) ? b.r : '');
   if (p.startsWith('/api/telegram')) return telegramAdmin(method, p, b);
   if (method === 'GET' && p === '/api/pending') {
     // Ожидающие подтверждения за последние сутки
@@ -5436,6 +5475,7 @@ const PUBLIC = {
   'POST /api/manager/upsell/recalc': managerUpsellRecalc,
   'POST /api/manager/upsell/test': managerUpsellTest,
   'GET /api/manager/stats': managerStats,
+  'POST /api/manager/stats/pdf': managerReport,
   'POST /api/menu/webhook': menuWebhook,
 };
 
@@ -5837,6 +5877,7 @@ function sendPhotosZip(res) {
 }
 // Ссылка только на чтение на тот же ZIP — на 48 часов (передать без пароля к админке)
 db.exportLinks ??= {};
+db.reportLinks ??= {};
 
 // При запуске: недостающие переводы меню из словаря (новые строки словаря — сразу после обновления)
 {
@@ -6113,6 +6154,8 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(302, { location: target });
       return res.end();
     }
+    const rp = req.method === 'GET' && url.pathname.match(/^\/r\/([A-Za-z0-9_-]{24})$/);
+    if (rp) return sendReport(res, rp[1]);
     // Все фото акций и рекламы одним ZIP: из админки или по временной ссылке только на чтение
     if (req.method === 'GET' && url.pathname === '/api/export/photos.zip') {
       const me = currentAdmin(req);
