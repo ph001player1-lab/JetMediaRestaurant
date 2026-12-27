@@ -95,7 +95,7 @@
   function stateOf(tb, s, flow, quick, many) {
     const calls = s.calls.filter((c) => c.table === tb);
     const orders = s.orders.filter((o) => o.table === tb && o.status !== 'rejected');
-    const voids = s.orders.filter((o) => o.table === tb && o.status === 'rejected' && !o.till);
+    const voids = s.orders.filter((o) => o.table === tb && o.status === 'rejected');
     const nc = calls.filter((c) => c.status === 'new'), ac = calls.filter((c) => c.status !== 'new');
     const pending = orders.filter((o) => o.status === 'pending');
     const ready = orders.filter((o) => o.status === 'confirmed' && o.readyAt && !o.servedAt);
@@ -127,7 +127,7 @@
     // планшет стола: не на связи — «включить», заряд 10% и меньше и не заряжается — «на зарядку» (стол чёрный)
     // планшета у стола нет — «нет планшета» (серый); у ресторана вовсе без планшетов — ничего не пишем
     const tab = s.tablets?.[tb], dev = !tab ? (Object.keys(s.tablets || {}).length ? 'none' : null) : tab.off ? 'off' : tab.bat !== null && tab.bat <= 10 && !tab.chg ? 'bat' : null;
-    return { tb, st, since, who, due, total, q, pos: !!s.restaurant?.pos, voided: st === 'close' && !orders.length && !calls.length && voids.length > 0,
+    return { tb, st, since, who, due, total, q, pos: !!s.restaurant?.pos, voided: st === 'close' && !orders.length && !calls.length && voids.length > 0 && !voids.some((o) => o.till),
       dev, devBat: tab?.bat, devSince: tab?.since || 0 };
   }
   // планшет не в порядке: не на связи — чёрный, на зарядку — тёмно-серый. Стол свободен — весь этого цвета, на плитке
