@@ -24,10 +24,14 @@
       visits: 'Журнал визитов столов', when: 'Когда', test: 'Тест', whyBefore: 'прошлые данные', nowOn: 'сейчас на смене', errTitle: 'Ошибки процесса', errMissed: 'Гость не дождался официанта', errCame: 'Официант подошёл, но не отметил в приложении', errCameCol: 'Подошёл без «Иду»', cameShort: '✅ официант подошёл, не отметил «Иду»', cameFor: 'стол закреплён за', why: { came: 'официант подошёл', waited: 'не дождались', notneeded: 'уже не нужно', mistake: 'нажали случайно' }, whyG: 'гость', whyIs: 'причина', whyNone: 'причина не выбрана', whyOld: 'причину не спрашивали (до обновления)', errMissedCol: 'Не дождались официанта', missWaiter: '🔔 вызов официанта', missBill: '🧾 просил счёт', missWait: 'ждал', missRem: 'напоминаний', missCancel: 'гость отменил сам', missExpired: 'снят по времени', callsCol: 'Вызовы', callAnswer: 'ответ', callNoAnswer: 'без ответа', errAll: 'все рестораны', vAll: 'Все', vMoney: 'С деньгами', vEmpty: 'Без денег', vCancel: 'С ошибкой', vTest: 'Тестовые', vByTime: 'по времени', vByColor: 'по цвету', vOrder: 'Порядок', errHint: 'Стремимся к нулю: заказ гостя не должен отменяться сотрудником, а настоящий заказ — помечаться тестовым. Нажмите, чтобы увидеть каждый.', errCancel: 'Заказы гостей, отменённые сотрудниками', errMarked: 'Заказы, помеченные тестовыми', errCancelled: 'отменил', errRejected: 'отклонил', errMarkedBy: 'пометил', errStaffOrder: 'заказ сотрудника', errCancelCol: 'Отменено заказов гостей', errMarkedCol: 'Помечено тестовыми', partly: 'частично: {m} из {n}', allPeriod: 'все за период', markAllQ: 'Пометить тестовыми все визиты за выбранный период ({n})? Они не войдут в статистику.', unmarkAllQ: 'Снять «Тест» со всех визитов за период ({n})? Они снова войдут в статистику.', whyStaff: 'тестовый сотрудник',
       visitsHint: 'Визит — от первого вызова или заказа до «Закрыть стол». Отметьте «Тест», чтобы визит не шёл в статистику.',
       manager: 'менеджер', waiter: 'официант',
-      bT: 'Допродажи — что заказали благодаря планшету', bHint: 'Каждая порция считается один раз — по тому, откуда гость добавил блюдо в корзину. Отменённые и тестовые заказы не входят. Если гость увидел блюдо в карусели, а потом сам нашёл его в меню, это не считается.',
-      bSum: 'Сумма допродаж', bShare: 'Доля в заказах гостей', bOrd: 'Заказов с допродажей', bBy: 'Откуда заказали', bFrom: 'Откуда', bShown: 'Показали', bActs: 'Нажали', bOrdered: 'Заказали порций',
-      bSrc: { slide: 'Карусель — «Заказать» на слайде', hint: 'Подсказки к заказу', av: 'Совет ИИ-персонажа', day: 'Раздел «Блюдо дня»', promo: 'Акции, взятые из меню' },
-      bSlides: 'Карусель — что показали и что заказали', bSlide: 'Слайд', bTap: 'Нажали «Заказать»', bDishes: 'Что допродали', bOff: 'сейчас не показывается', bSince: 'Точный учёт — с', bNoYet: 'Точный учёт начнётся с первого заказа после обновления.', bEst: 'Заказы до начала учёта — оценка, не больше', bPor: 'порций', bCol: 'Допродажи', bUpTo: 'до',
+      bT: 'Допродажи', bSub: 'Что гости заказали благодаря планшету', bCol: 'Допродажи', bUpTo: 'до', bFull: 'На весь экран', bPdf: 'PDF', bClose: 'Закрыть',
+      bHero: 'Допродажи за период', bShare: 'Доля в заказах гостей', bPor: 'Порций', bOrd: 'Заказов с допродажей', bAvg: 'В среднем за рабочий день', bExact: 'точно', bEstW: 'оценка',
+      bIns: 'Когда планшеты работают весь день, гости докупают в среднем на {a} в день. Когда планшеты выключены или работают мало — на {b}.', bInsD: 'Обычных дней: {n}, дней без планшетов или почти без них: {m}.',
+      bDay: 'Допродажи по дням', bWeek: 'Допродажи по неделям', bHours: 'Часы работы планшетов, всего за день', bHoursW: 'Часы работы планшетов, всего за неделю', bLegE: 'допродажи', bLegS: 'оценка сверху (до начала точного учёта)', bLegA: 'в среднем за 7 дней', bLegL: 'планшеты выключены или работали мало', bOffL: 'выключены', bLowL: 'мало работали',
+      bNoTab: 'планшеты не включали', bTabs: 'планшетов', bHr: 'ч', bGuest: 'заказов гостей', bBy: 'Откуда допродажи', bDishes: 'Что докупают чаще', bShown: 'показали', bActs: 'нажали', bSold: 'заказали', bPors: 'порц.',
+      bSrc: { slide: 'Карусель на экране', hint: 'Подсказки «добавьте к заказу»', av: 'Советы ИИ-персонажа', day: 'Раздел «Блюдо дня»', promo: 'Акции из меню' },
+      bAll: 'Все цифры и Excel', bDate: 'День', bSlides: 'Слайды карусели', bSlide: 'Слайд', bTap: 'Нажали «Заказать»', bOff: 'сейчас не показывается', bRests: 'Допродажи по ресторанам', bOpen: 'Подробнее', bNone: 'Допродаж за этот период не было.',
+      bHow: 'Каждая порция считается один раз — по тому, откуда гость добавил блюдо. Отменённые и тестовые заказы не входят.', bSince: 'Точный учёт — с {d}.', bEstH: 'Более ранние заказы — оценка сверху: часть этих блюд гости могли найти в меню сами.', bEstA: 'Пока это оценка сверху: часть этих блюд гости могли найти в меню сами.', bInsE: 'Суммы — оценка сверху.',
     },
     en: {
       today: 'Today', yesterday: 'Yesterday', d7: '7 days', d30: '30 days', month: 'This month', from: 'From', to: 'to', show: 'Show',
@@ -51,10 +55,14 @@
       visits: 'Table visits log', when: 'When', test: 'Test', whyBefore: 'earlier data', nowOn: 'on shift now', errTitle: 'Process errors', errMissed: 'Guest gave up waiting for the waiter', errCame: 'Waiter came but did not mark it in the app', errCameCol: 'Came without “Going”', cameShort: '✅ waiter came, did not press “Going”', cameFor: 'table assigned to', why: { came: 'the waiter came', waited: 'waited too long', notneeded: 'no longer needed', mistake: 'pressed by mistake' }, whyG: 'guest', whyIs: 'reason', whyNone: 'no reason chosen', whyOld: 'reason not asked (before the update)', errMissedCol: 'Gave up waiting', missWaiter: '🔔 waiter call', missBill: '🧾 bill request', missWait: 'waited', missRem: 'reminders', missCancel: 'guest cancelled', missExpired: 'cleared by timeout', callsCol: 'Calls', callAnswer: 'answer', callNoAnswer: 'no answer', errAll: 'all restaurants', vAll: 'All', vMoney: 'With money', vEmpty: 'No money', vCancel: 'With an error', vTest: 'Test', vByTime: 'by time', vByColor: 'by colour', vOrder: 'Order', errHint: 'Aim for zero: a guest order should not be cancelled by staff, and a real order should not be marked as test. Tap to see each one.', errCancel: 'Guest orders cancelled by staff', errMarked: 'Orders marked as test', errCancelled: 'cancelled', errRejected: 'rejected', errMarkedBy: 'marked by', errStaffOrder: 'staff order', errCancelCol: 'Guest orders cancelled', errMarkedCol: 'Marked as test', partly: 'partly: {m} of {n}', allPeriod: 'all in period', markAllQ: 'Mark all visits in the selected period as test ({n})? They will not count in statistics.', unmarkAllQ: 'Unmark all visits in the period ({n})? They will count in statistics again.', whyStaff: 'test staff',
       visitsHint: 'A visit lasts from the first call or order until “Close table”. Tick “Test” to keep a visit out of the statistics.',
       manager: 'manager', waiter: 'waiter',
-      bT: 'Extra sales — ordered thanks to the tablet', bHint: 'Each portion is counted once, by where the guest added the dish from. Cancelled and test orders are left out. If a guest saw a dish in the carousel and later found it in the menu, it is not counted.',
-      bSum: 'Extra sales', bShare: 'Share of guest orders', bOrd: 'Orders with extra sales', bBy: 'By source', bFrom: 'Source', bShown: 'Shown', bActs: 'Tapped', bOrdered: 'Portions ordered',
-      bSrc: { slide: 'Carousel — “Order” on a slide', hint: 'Order suggestions', av: 'AI host advice', day: '“Dish of the day” section', promo: 'Promos taken from the menu' },
-      bSlides: 'Carousel — shown and ordered', bSlide: 'Slide', bTap: 'Tapped “Order”', bDishes: 'What was sold', bOff: 'not shown now', bSince: 'Exact count since', bNoYet: 'Exact counting starts with the first order after the update.', bEst: 'Orders before counting started — estimate, at most', bPor: 'portions', bCol: 'Extra sales', bUpTo: 'up to',
+      bT: 'Extra sales', bSub: 'What guests ordered thanks to the tablet', bCol: 'Extra sales', bUpTo: 'up to', bFull: 'Full screen', bPdf: 'PDF', bClose: 'Close',
+      bHero: 'Extra sales in the period', bShare: 'Share of guest orders', bPor: 'Portions', bOrd: 'Orders with extra sales', bAvg: 'Average per working day', bExact: 'exact', bEstW: 'estimate',
+      bIns: 'When tablets work all day, guests add {a} a day on average. When tablets are off or barely on, {b}.', bInsD: 'Normal days: {n}; days with tablets off or barely on: {m}.',
+      bDay: 'Extra sales by day', bWeek: 'Extra sales by week', bHours: 'Tablet hours, total per day', bHoursW: 'Tablet hours, total per week', bLegE: 'extra sales', bLegS: 'upper estimate (before exact counting)', bLegA: '7-day average', bLegL: 'tablets off or barely on', bOffL: 'off', bLowL: 'barely on',
+      bNoTab: 'tablets were off', bTabs: 'tablets', bHr: 'h', bGuest: 'guest orders', bBy: 'Where extra sales come from', bDishes: 'What guests add most', bShown: 'shown', bActs: 'tapped', bSold: 'ordered', bPors: 'pcs',
+      bSrc: { slide: 'On-screen carousel', hint: '“Add to your order” suggestions', av: 'AI host advice', day: '“Dish of the day” section', promo: 'Promos from the menu' },
+      bAll: 'All figures and Excel', bDate: 'Day', bSlides: 'Carousel slides', bSlide: 'Slide', bTap: 'Tapped “Order”', bOff: 'not shown now', bRests: 'Extra sales by restaurant', bOpen: 'Details', bNone: 'No extra sales in this period.',
+      bHow: 'Each portion is counted once, by where the guest added the dish from. Cancelled and test orders are left out.', bSince: 'Exact counting since {d}.', bEstH: 'Earlier orders are an upper estimate: guests may have found some of these dishes in the menu themselves.', bEstA: 'This is an upper estimate: guests may have found some of these dishes in the menu themselves.', bInsE: 'Amounts are an upper estimate.',
     },
     th: {
       today: 'วันนี้', yesterday: 'เมื่อวาน', d7: '7 วัน', d30: '30 วัน', month: 'เดือนนี้', from: 'จาก', to: 'ถึง', show: 'แสดง',
@@ -78,10 +86,14 @@
       visits: 'บันทึกการใช้โต๊ะ', when: 'เวลา', test: 'ทดสอบ', allPeriod: 'ทั้งหมดในช่วงนี้', markAllQ: 'ทำเครื่องหมายทุกการใช้โต๊ะในช่วงนี้เป็นการทดสอบ ({n})? จะไม่นับในสถิติ', unmarkAllQ: 'ยกเลิกเครื่องหมายทดสอบทั้งหมดในช่วงนี้ ({n})? จะกลับมานับในสถิติ', partly: 'บางส่วน: {m} จาก {n}', errMissed: 'แขกรอพนักงานไม่ไหว', errCame: 'พนักงานมาแล้วแต่ไม่กดในแอป', errCameCol: 'มาโดยไม่กด «กำลังไป»', cameShort: '✅ พนักงานมาแล้ว ไม่ได้กด «กำลังไป»', cameFor: 'โต๊ะของ', why: { came: 'พนักงานมาแล้ว', waited: 'รอนานเกินไป', notneeded: 'ไม่ต้องการแล้ว', mistake: 'กดผิด' }, whyG: 'แขก', whyIs: 'เหตุผล', whyNone: 'ไม่ได้เลือกเหตุผล', whyOld: 'ไม่ได้ถามเหตุผล (ก่อนอัปเดต)', errMissedCol: 'แขกรอไม่ไหว', missWaiter: '🔔 เรียกพนักงาน', missBill: '🧾 ขอเช็คบิล', missWait: 'รอ', missRem: 'การแจ้งเตือน', missCancel: 'แขกยกเลิกเอง', missExpired: 'ล้างเพราะหมดเวลา', callsCol: 'การเรียก', callAnswer: 'ตอบ', callNoAnswer: 'ไม่มีคนตอบ', errTitle: 'ข้อผิดพลาดของกระบวนการ', errAll: 'ทุกร้าน', vAll: 'ทั้งหมด', vMoney: 'มียอดเงิน', vEmpty: 'ไม่มียอดเงิน', vCancel: 'มีข้อผิดพลาด', vTest: 'ทดสอบ', vByTime: 'ตามเวลา', vByColor: 'ตามสี', vOrder: 'เรียง', errHint: 'เป้าหมายคือศูนย์: ออเดอร์ของแขกไม่ควรถูกพนักงานยกเลิก และออเดอร์จริงไม่ควรถูกทำเครื่องหมายว่าทดสอบ แตะเพื่อดูแต่ละรายการ', errCancel: 'ออเดอร์แขกที่พนักงานยกเลิก', errMarked: 'ออเดอร์ที่ทำเครื่องหมายว่าทดสอบ', errCancelled: 'ยกเลิก', errRejected: 'ปฏิเสธ', errMarkedBy: 'ทำเครื่องหมายโดย', errStaffOrder: 'ออเดอร์พนักงาน', errCancelCol: 'ออเดอร์แขกที่ถูกยกเลิก', errMarkedCol: 'ทำเครื่องหมายทดสอบ', nowOn: 'อยู่ในกะตอนนี้', whyBefore: 'ข้อมูลเก่า', whyStaff: 'พนักงานทดสอบ',
       visitsHint: 'การใช้โต๊ะ: ตั้งแต่การเรียกหรือออร์เดอร์แรกจนถึง “ปิดโต๊ะ” ติ๊ก “ทดสอบ” เพื่อไม่นับในสถิติ',
       manager: 'ผู้จัดการ', waiter: 'พนักงาน',
-      bT: 'ยอดขายเพิ่ม — สั่งเพราะแท็บเล็ต', bHint: 'แต่ละที่นับครั้งเดียว ตามจุดที่แขกกดเพิ่มเมนู ไม่รวมออร์เดอร์ที่ยกเลิกและออร์เดอร์ทดสอบ ถ้าแขกเห็นเมนูบนสไลด์แล้วไปหาในเมนูเอง จะไม่นับ',
-      bSum: 'ยอดขายเพิ่ม', bShare: 'สัดส่วนในออร์เดอร์ของแขก', bOrd: 'ออร์เดอร์ที่มียอดขายเพิ่ม', bBy: 'แยกตามที่มา', bFrom: 'มาจาก', bShown: 'แสดง', bActs: 'แตะ', bOrdered: 'จำนวนที่สั่ง',
-      bSrc: { slide: 'สไลด์ — ปุ่ม “สั่ง”', hint: 'คำแนะนำเพิ่มเติม', av: 'คำแนะนำจากผู้ช่วย AI', day: 'หมวด “เมนูประจำวัน”', promo: 'โปรโมชันที่เลือกจากเมนู' },
-      bSlides: 'สไลด์ — แสดงและสั่ง', bSlide: 'สไลด์', bTap: 'แตะ “สั่ง”', bDishes: 'เมนูที่ขายเพิ่มได้', bOff: 'ตอนนี้ไม่แสดง', bSince: 'นับแบบละเอียดตั้งแต่', bNoYet: 'เริ่มนับแบบละเอียดจากออร์เดอร์แรกหลังอัปเดต', bEst: 'ออร์เดอร์ก่อนเริ่มนับ — ประมาณ ไม่เกิน', bPor: 'ที่', bCol: 'ยอดขายเพิ่ม', bUpTo: 'ไม่เกิน',
+      bT: 'ยอดขายเพิ่ม', bSub: 'สิ่งที่แขกสั่งเพราะแท็บเล็ต', bCol: 'ยอดขายเพิ่ม', bUpTo: 'ไม่เกิน', bFull: 'เต็มจอ', bPdf: 'PDF', bClose: 'ปิด',
+      bHero: 'ยอดขายเพิ่มในช่วงนี้', bShare: 'สัดส่วนในออร์เดอร์ของแขก', bPor: 'จำนวนที่', bOrd: 'ออร์เดอร์ที่มียอดขายเพิ่ม', bAvg: 'เฉลี่ยต่อวันทำงาน', bExact: 'แน่นอน', bEstW: 'ประมาณ',
+      bIns: 'เมื่อแท็บเล็ตเปิดทั้งวัน แขกสั่งเพิ่มเฉลี่ยวันละ {a} เมื่อแท็บเล็ตปิดหรือเปิดน้อย เหลือวันละ {b}', bInsD: 'วันปกติ {n} วัน วันที่แท็บเล็ตปิดหรือเปิดน้อย {m} วัน',
+      bDay: 'ยอดขายเพิ่มรายวัน', bWeek: 'ยอดขายเพิ่มรายสัปดาห์', bHours: 'ชั่วโมงทำงานของแท็บเล็ต รวมต่อวัน', bHoursW: 'ชั่วโมงทำงานของแท็บเล็ต รวมต่อสัปดาห์', bLegE: 'ยอดขายเพิ่ม', bLegS: 'ประมาณการสูงสุด (ก่อนเริ่มนับละเอียด)', bLegA: 'เฉลี่ย 7 วัน', bLegL: 'แท็บเล็ตปิดหรือเปิดน้อย', bOffL: 'ปิด', bLowL: 'เปิดน้อย',
+      bNoTab: 'ไม่ได้เปิดแท็บเล็ต', bTabs: 'แท็บเล็ต', bHr: 'ชม.', bGuest: 'ออร์เดอร์ของแขก', bBy: 'ยอดขายเพิ่มมาจากไหน', bDishes: 'เมนูที่แขกสั่งเพิ่มบ่อย', bShown: 'แสดง', bActs: 'แตะ', bSold: 'สั่ง', bPors: 'ที่',
+      bSrc: { slide: 'สไลด์บนหน้าจอ', hint: 'คำแนะนำ “สั่งเพิ่ม”', av: 'คำแนะนำจากผู้ช่วย AI', day: 'หมวด “เมนูประจำวัน”', promo: 'โปรโมชันจากเมนู' },
+      bAll: 'ตัวเลขทั้งหมดและ Excel', bDate: 'วัน', bSlides: 'สไลด์', bSlide: 'สไลด์', bTap: 'แตะ “สั่ง”', bOff: 'ตอนนี้ไม่แสดง', bRests: 'ยอดขายเพิ่มตามร้าน', bOpen: 'รายละเอียด', bNone: 'ช่วงนี้ไม่มียอดขายเพิ่ม',
+      bHow: 'แต่ละที่นับครั้งเดียว ตามจุดที่แขกกดเพิ่มเมนู ไม่รวมออร์เดอร์ที่ยกเลิกและออร์เดอร์ทดสอบ', bSince: 'นับแบบละเอียดตั้งแต่ {d}', bEstH: 'ออร์เดอร์ก่อนหน้านั้นเป็นประมาณการสูงสุด บางเมนูแขกอาจหาเจอเองในเมนู', bEstA: 'ตัวเลขนี้เป็นประมาณการสูงสุด บางเมนูแขกอาจหาเจอเองในเมนู', bInsE: 'ยอดเงินเป็นประมาณการสูงสุด',
     },
   };
   const TZ = 7 * 3600e3;
@@ -153,17 +165,131 @@
       return `<h3>${t.avatar}</h3><div class="js-cards">${card(t.shows, a.shows)}${card(t.talks, a.talks)}${card(t.recs, a.recs)}
         ${card(t.dishOpens, a.dishOpens)}${card(t.adds, a.adds)}${card(t.ordered, a.ordered)}</div>`;
     }
-    // Допродажи: сумма и доля, по источникам, по слайдам карусели и по блюдам. Старые заказы (до учёта) — одной строкой, оценкой
-    function boostHtml(b) {
+    // ---------- Допродажи: отчёт, который можно показать владельцу. Сверху — сумма и вывод, ниже — график по дням, а под ним
+    // на той же шкале дат — часы работы планшетов: видно, что без планшетов допродажи пропадают. Цвет один: точный учёт — ярче, оценка — светлее
+    const BC = { on: '#257de0', est: '#84b9f3', line: '#1f1a17', tab: '#b9b0a7', low: '#fdebdf', grid: '#ece7e1', ink: '#1f1a17', mute: '#746a61' };
+    let boosts = [];
+    const fill = (x, o) => x.replace(/\{(\w)\}/g, (m, k) => o[k]);
+    const num = (v) => (v == null ? '—' : Number(v).toLocaleString('en')), raw = (v) => v ?? '';
+    const dmy = (ts) => new Date(ts + TZ).toISOString().slice(0, 10).split('-').reverse().join('.'), dm2 = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
+    const about = (sum, est) => (est ? `<small>${t.bUpTo}</small> ` : '') + money(sum);
+    // к прошлому такому же периоду
+    const dlt = (now, est, prev) => { const was = prev ? prev.sum + prev.est : 0; if (!was || !now || (est ? now > est || prev.sum : prev.est)) return ''; const p = Math.round(((now - was) / was) * 100); return p ? `<span class="jb-d ${p > 0 ? 'js-up' : 'js-down'}">${p > 0 ? '▲' : '▼'} ${Math.abs(p)}% ${t.prev}</span>` : ''; };
+    const hbar = (v, est, max) => `<div class="jb-hb">${v ? `<i style="width:${(v / max) * 100}%;background:${BC.on}"></i>` : ''}${est ? `<i style="width:${(est / max) * 100}%;background:${BC.est}"></i>` : ''}</div>`;
+    function boostHtml(b, name, full) {
       if (!b) return '';
-      const d10 = (ts) => new Date(ts + TZ).toISOString().slice(0, 10).split('-').reverse().join('.'), num = (v) => (v == null ? '—' : Number(v).toLocaleString('en')), raw = (v) => v ?? '';
-      const est = b.est.qty ? `<p class="js-hint">${t.bEst} <b>${money(b.est.revenue)}</b> (${t.bPor}: ${b.est.qty})</p>` : '';
-      const head = `<h3>${t.bT}</h3><p class="js-hint">${t.bHint} ${b.since ? `${t.bSince} ${d10(b.since)}.` : t.bNoYet}</p>`;
-      if (!b.since && !b.slides.some((x) => x.taps)) return head + est;
-      return `${head}<div class="js-cards">${card(t.bSum, money(b.total.revenue))}${card(t.bShare, b.total.share == null ? '—' : `${b.total.share}%`)}${card(t.qty, b.total.qty)}${card(t.bOrd, b.total.orders)}</div>${est}`
-        + table('boost', t.bBy, [[t.bFrom, 'k', (v) => esc(t.bSrc[v] || v), (v) => t.bSrc[v] || v], [t.bShown, 'shown', num, raw], [t.bActs, 'acts', num, raw], [t.bOrdered, 'qty'], [t.sum, 'revenue', money, (v) => v]], b.rows)
-        + (b.slides.length ? table('boostSl', t.bSlides, [[t.bSlide, 'name', (v, r) => `${esc(v)}${r.on ? '' : ` <small class="js-hint">(${t.bOff})</small>`}`, (v) => v], [t.bShown, 'imps', num, raw], [t.bTap, 'taps'], [t.bOrdered, 'qty'], [t.sum, 'revenue', money, (v) => v]], b.slides) : '')
-        + (b.dishes.length ? table('boostD', t.bDishes, [[t.dish, 'name'], [t.bFrom, 'k', (v) => esc(t.bSrc[v] || v), (v) => t.bSrc[v] || v], [t.qty, 'qty'], [t.sum, 'revenue', money, (v) => v]], b.dishes) : '');
+      const T = b.total, D = b.days, sum = T.sum, n = T.qty + T.estQty, work = D.full.days, head = `<div class="jb-head"><div><h3>${t.bT}${full && name ? ` · ${esc(name)}` : ''}</h3><p>${t.bSub} · ${period()}</p></div>
+        <div class="jb-btns">${full ? `${window.print ? `<button data-bpdf="1">🖨 ${t.bPdf}</button>` : ''}<button data-bclose="1">✕ ${t.bClose}</button>` : `<button data-bfull="1">⛶ ${t.bFull}</button>`}</div></div>`;
+      const note = `<p class="jb-note">${t.bHow} ${b.since ? fill(t.bSince, { d: dmy(b.since) }) : ''} ${T.est ? (b.since ? t.bEstH : t.bEstA) : ''}</p>`;
+      const ins = D.low.days >= 2 && D.full.days >= 3 && D.full.avg > D.low.avg * 1.3
+        ? `<div class="jb-ins"><b>${fill(t.bIns, { a: money(D.full.avg), b: money(D.low.avg) })}</b><span>${fill(t.bInsD, { n: D.full.days, m: D.low.days })} ${T.est ? t.bInsE : ''}</span></div>` : '';
+      const tile = (l, v) => `<div class="jb-tile"><span>${esc(l)}</span><b>${v}</b></div>`;
+      const top = `<div class="jb-top"><div class="jb-hero"><span>${t.bHero}</span><b>${about(sum, T.est)}</b>${T.est && T.revenue ? `<em>${t.bExact} ${money(T.revenue)} + ${t.bEstW} ${money(T.est)}</em>` : ''}${dlt(sum, T.est, b.prev)}</div>
+        ${tile(t.bShare, T.share == null ? '—' : `${T.share}%`)}${tile(t.bPor, num(n))}${tile(t.bOrd, num(T.orders))}${tile(t.bAvg, work ? money(D.full.avg) : '—')}</div>`;
+      let chart = '';
+      if (D.list.length > 1) {
+        const weeks = D.list.length > 70, id = boosts.push({ D, weeks }) - 1, key = (c, l) => `<span><i style="background:${c}"></i>${l}</span>`;
+        chart = `<div class="jb-box"><h4>${weeks ? t.bWeek : t.bDay}, ฿</h4><div class="jb-leg">${T.revenue ? key(BC.on, t.bLegE) : ''}${T.est ? key(BC.est, t.bLegS) : ''}${weeks || D.list.length < 8 ? '' : `<span><i class="ln" style="background:${BC.line}"></i>${t.bLegA}</span>`}${!weeks && D.low.days ? key(BC.low, t.bLegL) : ''}</div>
+          <div class="jb-plot" data-jb="${id}" tabindex="0" role="img" aria-label="${esc(`${weeks ? t.bWeek : t.bDay}: ${money(sum)}`)}"></div></div>`;
+      }
+      const rows = b.rows.filter((x) => x.revenue + x.est || x.qty + x.estQty || x.shown).sort((a, c) => c.revenue + c.est - a.revenue - a.est), mr = Math.max(1, ...rows.map((x) => x.revenue + x.est));
+      const dish = b.dishes.slice(0, Math.max(5, rows.length)), md = Math.max(1, ...dish.map((x) => x.revenue + x.est));
+      const line = (l, x, m, sub) => `<div class="jb-row"><div class="jb-rl"><span>${esc(l)}</span><b>${money(x.revenue + x.est)}</b></div>${hbar(x.revenue, x.est, m)}<small>${sub}</small></div>`;
+      const pan = n ? `<div class="jb-two"><div class="jb-box"><h4>${t.bBy}</h4>${rows.map((x) => line(t.bSrc[x.k] || x.k, x, mr, [x.shown ? `${t.bShown} ${num(x.shown)}` : '', x.acts ? `${t.bActs} ${num(x.acts)}` : '', `${t.bSold} ${num(x.qty + x.estQty)} ${t.bPors}`].filter(Boolean).join(' → '))).join('')}</div>
+        <div class="jb-box"><h4>${t.bDishes}</h4>${dish.map((x) => line(x.name, x, md, `${num(x.qty + x.estQty)} ${t.bPors} · ${esc(t.bSrc[x.k] || x.k)}`)).join('')}</div></div>` : `<p class="js-none">${t.bNone}</p>`;
+      const all = full ? '' : `<details class="js-ex"><summary>${t.bAll}</summary>`
+        + table('boostD', t.bDay, [[t.bDate, 'd', (v) => esc(v.split('-').reverse().join('.')), (v) => v], [t.bT, 'sum', (v, r) => money(v + r.est), (v, r) => v + r.est], [t.bEstW, 'est', money, (v) => v], [t.qty, 'qty'], [t.orders, 'orders'], [t.revenue, 'guest', money, (v) => v], [t.hoursOn, 'hours'], [t.devices, 'tabs']], [...D.list].reverse())
+        + (b.slides.length ? table('boostSl', t.bSlides, [[t.bSlide, 'name', (v, r) => `${esc(v)}${r.on ? '' : ` <small class="js-hint">(${t.bOff})</small>`}`, (v) => v], [t.imps, 'imps', num, raw], [t.bTap, 'taps'], [t.qty, 'qty'], [t.sum, 'revenue', money, (v) => v]], b.slides) : '')
+        + (b.dishes.length ? table('boostDi', t.bDishes, [[t.dish, 'name'], [t.bBy, 'k', (v) => esc(t.bSrc[v] || v), (v) => t.bSrc[v] || v], [t.qty, 'qty', (v, r) => v + r.estQty, (v, r) => v + r.estQty], [t.sum, 'revenue', (v, r) => money(v + r.est), (v, r) => v + r.est]], b.dishes) : '') + '</details>';
+      return `<section class="jb">${head}${top}${ins}${chart}${pan}${note}${all}</section>`;
+    }
+    // Все рестораны (портал): у каждого сумма и маленький график в общем масштабе, по нажатию — подробный отчёт
+    function boostNetHtml(list) {
+      const l = list.filter((x) => x.boost && (x.boost.sum || x.boost.est || x.boost.days.some((d) => d.h))).sort((a, b) => b.boost.sum + b.boost.est - a.boost.sum - a.boost.est);
+      if (!l.length) return '';
+      const max = Math.max(1, ...l.flatMap((x) => x.boost.days.map((d) => d.v)));
+      return `<section class="jb"><div class="jb-head"><div><h3>${t.bRests}</h3><p>${t.bSub} · ${period()}</p></div></div><div class="jb-net">${l.map((x) => {
+        const id = boosts.push({ mini: x.boost.days, max }) - 1, sum = x.boost.sum + x.boost.est;
+        return `<button class="jb-card" data-brest="${esc(x.id)}"><span class="jb-cn">${esc(x.name)}</span><b>${about(sum, x.boost.est)}</b><small>${x.boost.share == null ? '' : `${t.bShare}: ${x.boost.share}%`}</small>${dlt(sum, x.boost.est, x.boost.prev)}
+          <div class="jb-mini" data-jb="${id}"></div><em>${t.bOpen} →</em></button>`; }).join('')}</div>
+        <div class="jb-leg">${l.some((x) => x.boost.sum) ? `<span><i style="background:${BC.on}"></i>${t.bLegE}</span>` : ''}${l.some((x) => x.boost.est) ? `<span><i style="background:${BC.est}"></i>${t.bLegS}</span>` : ''}${l.some((x) => x.boost.days.some((d) => d.low)) ? `<span><i style="background:${BC.low}"></i>${t.bLegL}</span>` : ''}</div></section>`;
+    }
+    const col = (x, y, w, h, c) => { const r = Math.min(4, w / 2, h); return h > 0 ? `<path fill="${c}" d="M${x} ${y + h}V${y + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${y + h}z"/>` : ''; };
+    const lowRuns = (l) => { const out = []; l.forEach((x, i) => { if (!x.low) return; const p = out[out.length - 1]; if (p && p[1] === i - 1) p[1] = i; else out.push([i, i]); }); return out; };
+    function drawMini(box, { mini: l, max }) {
+      const W = box.clientWidth || 240, H = 64, bw = W / l.length, w = Math.max(1.5, Math.min(14, bw - 2));
+      box.innerHTML = `<svg width="${W}" height="${H}">${lowRuns(l).map(([a, b]) => `<rect x="${a * bw}" y="0" width="${(b - a + 1) * bw}" height="${H}" fill="${BC.low}"/>`).join('')}
+        <line x1="0" x2="${W}" y1="${H - .5}" y2="${H - .5}" stroke="${BC.grid}"/>${l.map((x, i) => col(i * bw + (bw - w) / 2, H - 1 - (x.v / max) * (H - 6), w, (x.v / max) * (H - 6), x.e ? BC.est : BC.on)).join('')}</svg>`;
+    }
+    function drawBoost(box, { D, weeks }) {
+      let l = D.list;
+      if (weeks) { const g = []; l.forEach((x, i) => { const k = Math.floor(i / 7); const y = (g[k] ??= { d: x.d, sum: 0, est: 0, qty: 0, orders: 0, guest: 0, hours: 0, tabs: 0 }); for (const f of ['sum', 'est', 'qty', 'orders', 'guest', 'hours']) y[f] += x[f]; y.tabs = Math.max(y.tabs, x.tabs); y.to = x.d; }); l = g; }
+      const W = box.clientWidth || 600, L = 46, R = 8, T0 = 22, H1 = box.closest('.jb-pr') ? 150 : 190, G = 42, H2 = l.some((x) => x.hours) ? 66 : 0, y0 = T0 + H1, y2 = y0 + (H2 ? G + H2 : 0), H = y2 + 24, pw = W - L - R, bw = pw / l.length, w = Math.max(2, Math.min(24, bw - 2));
+      const step = (m, n) => { const q = Math.max(m, 1) / n, p = 10 ** Math.floor(Math.log10(q)); return [1, 2, 5, 10].map((k) => k * p).find((k) => k >= q); };
+      const mx = Math.max(...l.map((x) => x.sum + x.est)), s1 = Math.max(step(mx, 4), 10), top = Math.max(s1, Math.ceil(mx / s1) * s1), Y = (v) => y0 - (v / top) * H1;
+      const hm = Math.max(1, ...l.map((x) => x.hours)), p2 = 10 ** Math.floor(Math.log10(hm)), t2 = [1, 1.2, 1.6, 2, 3, 4, 5, 6, 8, 10].map((k) => k * p2).find((k) => k >= hm), X = (i) => L + i * bw, tx = (x, y, v, a = 'start', c = BC.mute, e = '') => `<text x="${x}" y="${y}" text-anchor="${a}" fill="${c}" ${e}>${v}</text>`;
+      let o = '';
+      for (const [a, b] of lowRuns(l)) {
+        const rw = (b - a + 1) * bw, off = l.slice(a, b + 1).filter((x) => x.hours < 1).length * 2 > b - a + 1, lab = off ? t.bOffL : t.bLowL;
+        o += `<rect x="${X(a)}" y="${T0 - 18}" width="${rw}" height="${y2 - T0 + 18}" fill="${BC.low}"/>`;
+        if (rw > lab.length * 6.4 + 8) o += tx(X(a) + rw / 2, T0 - 5, esc(lab), 'middle', '#8a4b22');
+      }
+      for (let v = 0; v <= top + 1e-6; v += s1) o += `<line x1="${L}" x2="${W - R}" y1="${Math.round(Y(v)) + .5}" y2="${Math.round(Y(v)) + .5}" stroke="${v ? BC.grid : '#cfc7be'}"/>` + tx(L - 8, Y(v) + 4, num(v), 'end');
+      l.forEach((x, i) => { const cx = X(i) + (bw - w) / 2, h1 = (x.sum / top) * H1, h2 = (x.est / top) * H1, gap = h1 && h2 ? 2 : 0; o += h2 ? (h1 ? `<rect x="${cx}" y="${y0 - h1}" width="${w}" height="${h1}" fill="${BC.on}"/>` : '') + col(cx, y0 - h1 - gap - h2, w, h2, BC.est) : col(cx, y0 - h1, w, h1, BC.on); });
+      // среднее за 7 дней (сегодняшний неполный день не входит)
+      if (!weeks && l.length > 7) {
+        const pts = []; l.forEach((x, i) => { if (i < 3 || x.d === isoTh(Date.now())) return; const z = l.slice(Math.max(0, i - 6), i + 1); pts.push([X(i) + bw / 2, Y(z.reduce((a, q) => a + q.sum + q.est, 0) / z.length)]); });
+        o += `<path d="M${pts.map((p) => p.map((v) => v.toFixed(1)).join(' ')).join('L')}" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" opacity=".75"/><path d="M${pts.map((p) => p.map((v) => v.toFixed(1)).join(' ')).join('L')}" fill="none" stroke="${BC.line}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      }
+      if (H2) {
+        const Z = (v) => y2 - (v / t2) * H2;
+        o += tx(L, y0 + G - 14, esc(weeks ? t.bHoursW : t.bHours), 'start', BC.ink, 'font-weight="600"');
+        for (const v of [0, t2 / 2, t2]) o += `<line x1="${L}" x2="${W - R}" y1="${Math.round(Z(v)) + .5}" y2="${Math.round(Z(v)) + .5}" stroke="${v ? BC.grid : '#cfc7be'}"/>` + tx(L - 8, Z(v) + 4, num(v), 'end');
+        l.forEach((x, i) => { o += col(X(i) + (bw - w) / 2, Z(x.hours), w, y2 - Z(x.hours), BC.tab); });
+      }
+      const every = Math.ceil(l.length / Math.max(2, Math.floor(pw / 58)));
+      l.forEach((x, i) => { if (i % every === 0) o += tx(X(i) + bw / 2, y2 + 17, dm2(x.d), 'middle'); });
+      box.innerHTML = `<svg width="${W}" height="${H}">${o}<rect class="jb-cur" x="0" y="${T0}" width="${bw}" height="${y2 - T0}" fill="${BC.ink}" opacity="0"/></svg><div class="jb-tip" hidden></div>`;
+      const cur = box.querySelector('.jb-cur'), tip = box.querySelector('.jb-tip');
+      let at = -1;
+      const show = (i) => {
+        at = Math.max(0, Math.min(l.length - 1, i));
+        const x = l[at], wd = t.wd[(new Date(`${x.d}T00:00:00Z`).getUTCDay() + 6) % 7];
+        cur.setAttribute('x', X(at)); cur.setAttribute('opacity', '.07');
+        tip.innerHTML = `<small>${weeks ? `${dm2(x.d)}–${dm2(x.to)}` : `${wd}, ${dm2(x.d)}`}</small><b>${about(x.sum + x.est, x.est)}</b><span>${num(x.qty)} ${t.bPors} · ${t.bGuest}: ${num(x.orders)}, ${money(x.guest)}</span><span>${x.hours ? `${num(Math.round(x.hours))} ${t.bHr}${x.tabs ? ` · ${t.bTabs}: ${x.tabs}` : ''}` : t.bNoTab}</span>`;
+        tip.hidden = false;
+        const c = X(at) + bw / 2, tw = tip.offsetWidth;
+        tip.style.left = `${Math.max(0, Math.min(W - tw, c + 14 + tw > W ? c - tw - 14 : c + 14))}px`;
+      };
+      const hide = () => { at = -1; tip.hidden = true; cur.setAttribute('opacity', '0'); };
+      box.onpointermove = box.onpointerdown = (e) => { const px = e.clientX - box.getBoundingClientRect().left; if (px < L - 6) hide(); else show(Math.floor((px - L) / bw)); };
+      box.onpointerleave = (e) => { if (e.pointerType === 'mouse') hide(); };
+      box.onblur = hide;
+      box.onkeydown = (e) => { const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (k) { e.preventDefault(); show(at < 0 ? l.length - 1 : at + k); } else if (e.key === 'Escape' && at >= 0) { e.stopPropagation(); hide(); } };
+    }
+    const drawAll = (root) => root.querySelectorAll('[data-jb]').forEach((x) => { const b = boosts[Number(x.dataset.jb)]; if (b && x.clientWidth) { x._w = x.clientWidth; (b.mini ? drawMini : drawBoost)(x, b); } });
+    // отчёт на весь экран: ничего лишнего, отсюда же — печать и PDF
+    let lastRep = null, over = null;
+    function boostFull() {
+      if (!lastRep) return;
+      over = document.createElement('div');
+      over.className = 'jb-full js-body';
+      over.innerHTML = boostHtml(lastRep.boost, lastRep.name, true);
+      document.body.appendChild(over);
+      document.body.classList.add('jb-on');
+      drawAll(over);
+      const close = () => { document.removeEventListener('keydown', esc1); document.body.classList.remove('jb-on'); over?.remove(); over = null; };
+      const esc1 = (e) => { if (e.key === 'Escape') close(); };
+      document.addEventListener('keydown', esc1);
+      over.onclick = (e) => { const b = e.target.closest('button'); if (b?.dataset.bclose) close(); if (b?.dataset.bpdf) boostPrint(); };
+    }
+    // лист А4: график перерисовываем под ширину листа, потом — обратно
+    function boostPrint() {
+      const root = over, back = () => { window.removeEventListener('afterprint', back); root.classList.remove('jb-pr'); drawAll(root); };
+      root.classList.add('jb-pr');
+      drawAll(root);
+      window.addEventListener('afterprint', back);
+      window.print();
     }
     // Сколько не учтено как тестовое
     const excludedHtml = (d) => (!d.tests && d.excluded?.visits ? `<p class="js-hint">🧪 ${t.excluded}: ${d.excluded.visits} ${t.visitsN}, ${d.excluded.orders} ${t.ordersN}, ${money(d.excluded.total)}</p>` : '');
@@ -261,7 +387,7 @@
     const hoursCell = (v, a, b, open) => `${esc(v ?? '—')}${a ? `<br><small class="js-hint">${span(a, b, open)}</small>` : ''}`;
     const hoursCsv = (v, a, b, open) => (a ? `${v} (${span(a, b, open)})` : v);
     function restaurantHtml(d) {
-      return errorsHtml(d.errors, d.name || '') + visitsHtml(d) + summaryHtml(d.summary, d.prev, d.reaction) + excludedHtml(d) + boostHtml(d.boost)
+      return errorsHtml(d.errors, d.name || '') + visitsHtml(d) + summaryHtml(d.summary, d.prev, d.reaction) + excludedHtml(d) + boostHtml(d.boost, d.name || '')
         + table('staff', t.staff, [[t.name, 'name'], [t.callsAcked, 'calls'], [t.react, 'callMed', dur, durCsv], [t.ordersAcked, 'orders'],
           [t.sum, 'ordersSum', money, (v) => v], [t.paid, 'paid'], [t.shiftH, 'shiftH', (v, r) => hoursCell(v, r.shiftFrom, r.shiftOpen ? null : r.shiftTo, r.shiftOpen), (v, r) => hoursCsv(v, r.shiftFrom, r.shiftTo, r.shiftOpen)],
           [t.activeH, 'activeH', (v, r) => hoursCell(v, r.firstAct, r.lastAct), (v, r) => hoursCsv(v, r.firstAct, r.lastAct)], [t.days, 'days']], d.staff)
@@ -294,9 +420,9 @@
     const errCell = (v) => (v?.n ? `<b class="js-down">${v.n} · ${money(v.sum)}</b>` : '<span class="js-up">0</span>');
     function adminHtml(d) {
       const n = d.network;
-      return (d.restaurant ? '' : errorsHtml(n.errors, t.errAll) + summaryHtml(n.summary, n.prev, n.reaction))
+      return (d.restaurant ? '' : errorsHtml(n.errors, t.errAll) + summaryHtml(n.summary, n.prev, n.reaction) + boostNetHtml(n.network))
         + table('network', t.network, [[t.rest, 'name'], [t.orders, 'orders'], [t.revenue, 'revenue', money, (v) => v], [t.avg, 'avg', money, (v) => v],
-          [t.bCol, 'boost', (v) => (v?.n ? `${v.n} · ${money(v.sum)}` : v?.est ? '' : '0') + (v?.est ? ` <small class="js-hint">${t.bUpTo} ${money(v.est)}</small>` : ''), (v) => (v?.n ? v.sum : v?.est ? `<= ${v.est}` : 0)],
+          [t.bCol, 'boost', (v) => (v ? about(v.sum + v.est, v.est) : '—'), (v) => (v ? v.sum + v.est : '')],
           [t.calls, 'calls'], [t.react, 'callMed', dur, durCsv], [t.conversion, 'conversion', (v) => (v == null ? '—' : `${v}%`)],
           [t.errCancelCol, 'errCancel', errCell, (v) => (v?.n ? `${v.n} / ${v.sum}` : 0)], [t.errMarkedCol, 'errMarked', errCell, (v) => (v?.n ? `${v.n} / ${v.sum}` : 0)],
           [t.errMissedCol, 'errMissed', (v) => (v?.n ? `<b class="js-down">${v.n}</b>` : '<span class="js-up">0</span>'), (v) => v?.n || 0],
@@ -336,7 +462,10 @@
       const d = await opt.load(st.from, st.to, st.r, st.tests);
       if (d.error) { el.innerHTML = controls(rests) + `<p class="js-none">${esc(d.error)}</p>`; return; }
       if (opt.admin) rests = d.restaurants;
+      boosts = [];
+      lastRep = opt.admin ? d.restaurant : d;
       el.innerHTML = controls(rests) + `<div class="js-body">${opt.admin ? adminHtml(d) : restaurantHtml(d)}</div>`;
+      drawAll(el);
       if (!was) return;
       el.querySelectorAll('details').forEach((x, i) => { if (was.open[i]) x.open = true; });
       for (const i of was.vlog) el.querySelector(`[data-vlog="${i}"]`)?.click();
@@ -347,6 +476,8 @@
       const b = e.target.closest('button');
       if (!b) return;
       if (b.dataset.csv) return csv(b.dataset.csv);
+      if (b.dataset.bfull) return boostFull();
+      if (b.dataset.brest) { st.r = b.dataset.brest; window.scrollTo(0, 0); return load(); }
       if (b.dataset.vlog !== undefined) {
         const tr = b.closest('tr'), next = tr.nextElementSibling;
         if (next?.classList.contains('js-vrow')) { next.remove(); b.textContent = '▸'; return; }
@@ -389,6 +520,10 @@
         load(true);
       }
     };
+    // повернули экран или изменили окно — график под новую ширину
+    // (вкладку в ЛК открывают много раз — прежний наблюдатель с прежними цифрами убираем)
+    el._jsRo?.disconnect();
+    if (window.ResizeObserver) (el._jsRo = new ResizeObserver(() => { for (const r of [el, over]) if (r && !r.classList.contains('jb-pr') && [...r.querySelectorAll('[data-jb]')].some((x) => x.clientWidth && x.clientWidth !== x._w)) drawAll(r); })).observe(el);
     load();
   }
 
@@ -416,7 +551,27 @@
 .js-c-money td{color:#1a7f37}.js-c-cancel td{color:#c62828}.js-c-empty td{color:#1f1a17}.js-c-money td:first-child{box-shadow:inset 4px 0 #2e7d32}.js-c-cancel td:first-child{box-shadow:inset 4px 0 #c62828}
 .js-c-empty td:first-child{box-shadow:inset 4px 0 #1f1a17}.js-c-test td:first-child{box-shadow:inset 4px 0 #d8d0c8}.js-vbtn{padding:0 6px!important;margin:0!important;border:1px solid #ddd;border-radius:6px;background:#fff;color:#222;cursor:pointer;font-size:12px}
 .js-vlog{margin:2px 0 6px;padding-left:18px;font-size:13px;line-height:1.5}.js-vlog .js-warn{color:#c62828}.js-vrow td{background:#faf7f4}
-.js-bars i{display:block;width:100%;background:#c8553d;border-radius:3px 3px 0 0;min-height:1px}.js-bars span{font-size:9px;color:#8a7f76;margin-top:2px}.js-body h3{margin:18px 0 6px}`;
+.js-bars i{display:block;width:100%;background:#c8553d;border-radius:3px 3px 0 0;min-height:1px}.js-bars span{font-size:9px;color:#8a7f76;margin-top:2px}.js-body h3{margin:18px 0 6px}
+.jb{background:#fff;border-radius:18px;padding:20px 22px;margin:18px 0;box-shadow:0 1px 4px rgba(0,0,0,.07);color:#1f1a17}.jb *{box-sizing:border-box}
+.jb-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.jb-head h3{margin:0;font-size:22px}.jb-head p{margin:2px 0 0;color:#746a61;font-size:14px}
+.jb-btns{display:flex;gap:8px;flex:none}.jb-btns button{padding:8px 14px;border-radius:10px;border:1px solid #ddd;background:#fff;color:#222;cursor:pointer;font:inherit;font-size:14px;margin:0;white-space:nowrap}
+.jb-top{display:grid;grid-template-columns:minmax(220px,1.7fr) repeat(4,minmax(110px,1fr));gap:18px;align-items:end;margin:18px 0 16px}.jb-hero,.jb-tile{display:flex;flex-direction:column;gap:2px;min-width:0}
+.jb-hero span,.jb-tile span{font-size:13px;color:#746a61;line-height:1.25}.jb-hero b{font-size:54px;line-height:1.05;font-weight:700;letter-spacing:-.02em;white-space:nowrap}.jb-hero b small{font-size:.45em;font-weight:600;letter-spacing:0}.jb-hero em{font-style:normal;font-size:13px;color:#746a61}
+.jb-tile b{font-size:26px;font-weight:650}.jb-d{font-size:13px;font-weight:600}.jb-hero .jb-d.js-up{color:#1a7f37}.jb-hero .jb-d.js-down{color:#c62828}
+.jb-ins{background:#f3f7fd;border-radius:14px;padding:14px 18px;margin:0 0 18px;display:flex;flex-direction:column;gap:4px}.jb-ins b{font-size:18px;line-height:1.35;font-weight:650}.jb-ins span{font-size:13px;color:#746a61}
+.jb-box h4{margin:0 0 6px;font-size:15px}.jb-leg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:#746a61;margin:0 0 6px}.jb-leg span{display:inline-flex;align-items:center;gap:6px}.jb-leg i{width:11px;height:11px;border-radius:3px;flex:none}.jb-leg i.ln{height:2px;width:16px;border-radius:1px}
+.jb-plot{position:relative;outline-offset:4px;touch-action:pan-y;user-select:none;-webkit-user-select:none}.jb-plot svg,.jb-mini svg{display:block}.jb-plot text{font-size:11.5px;font-family:inherit;font-variant-numeric:tabular-nums}
+.jb-tip{position:absolute;top:26px;background:#fff;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.18);padding:8px 12px;display:flex;flex-direction:column;gap:1px;pointer-events:none;font-size:12.5px;color:#746a61;white-space:nowrap;z-index:2}.jb-tip[hidden]{display:none}.jb-tip b{font-size:18px;color:#1f1a17}.jb-tip b small{font-size:12px}
+.jb-two{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:22px}.jb-row{margin:0 0 12px}.jb-rl{display:flex;justify-content:space-between;gap:10px;font-size:14px}.jb-rl b{white-space:nowrap}.jb-row small{color:#746a61;font-size:12px}
+.jb-hb{display:flex;gap:2px;height:8px;margin:4px 0 3px;background:#f3efeb;border-radius:4px;overflow:hidden}.jb-hb i{display:block;height:8px;border-radius:0 4px 4px 0;min-width:2px}
+.jb-note{font-size:12.5px;color:#746a61;margin:14px 0 8px;line-height:1.45}.jb .js-ex{background:#faf8f6}
+.jb-net{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:14px 0 10px}.jb-card{display:flex;flex-direction:column;align-items:stretch;gap:2px;text-align:left;background:#faf8f6;border:1px solid #eee7e0;border-radius:14px;padding:14px 16px;font:inherit;color:#1f1a17;cursor:pointer;margin:0}
+.jb-card:hover{border-color:#cfc7be}.jb-cn{font-size:15px;font-weight:600}.jb-card b{font-size:28px;line-height:1.15}.jb-card b small{font-size:14px}.jb-card>small{font-size:12.5px;color:#746a61}.jb-card em{font-style:normal;font-size:13px;color:#2370cd;margin-top:6px}.jb-mini{margin-top:auto;padding-top:8px;height:72px}
+.jb-full{position:fixed;inset:0;z-index:100000;background:#f6f4f1;overflow:auto;padding:22px}.jb-full .jb{max-width:1180px;margin:0 auto;padding:28px 32px}.jb-on{overflow:hidden}
+@media (max-width:900px){.jb-top{grid-template-columns:1fr 1fr}.jb-hero{grid-column:1/-1}.jb-two{grid-template-columns:1fr;gap:18px}}
+@media (max-width:560px){.jb{padding:16px 14px;border-radius:14px}.jb-head{flex-wrap:wrap}.jb-hero b{font-size:44px}.jb-tile b{font-size:22px}.jb-ins b{font-size:16px}.jb-full{padding:0}.jb-full .jb{padding:16px 14px;border-radius:0;min-height:100%}}
+.jb-pr{overflow:visible}.jb-pr .jb{width:720px;padding:0;margin:0;box-shadow:none}.jb-pr .jb-btns{display:none}.jb-pr .jb-top{grid-template-columns:1.6fr repeat(4,1fr);gap:12px}.jb-pr .jb-hero{grid-column:auto}.jb-pr .jb-hero b{font-size:40px}.jb-pr .jb-tile b{font-size:20px}.jb-pr .jb-tile span,.jb-pr .jb-hero span{font-size:11.5px}.jb-pr .jb-two{grid-template-columns:1fr 1fr}.jb-pr .jb-row{margin-bottom:7px}.jb-pr .jb-ins{padding:10px 14px;margin-bottom:14px}.jb-pr .jb-ins b{font-size:16px}.jb-pr .jb-two{margin-top:14px}.jb-pr .jb-note{margin:6px 0 0;font-size:11px}
+@media print{@page{size:A4;margin:12mm}body.jb-on{overflow:visible;background:#fff}body.jb-on>*:not(.jb-full){display:none!important}.jb-full{position:static;background:#fff;padding:0;overflow:visible}.jb,.jb *{-webkit-print-color-adjust:exact;print-color-adjust:exact}.jb-box,.jb-row{break-inside:avoid}}`;
   const s = document.createElement('style');
   s.textContent = css;
   document.head.appendChild(s);
