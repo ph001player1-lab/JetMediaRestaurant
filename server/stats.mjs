@@ -83,20 +83,21 @@ function summary(ev) {
 
 // Заказ в статистике — каким он стал в итоге: правки официанта меняют сумму и блюда; отменённый или отклонённый
 // заказ не считается (в журнале визитов остаётся как «order_void»). «Пробил через кассу» (till) — считается: гость его
-// получил, просто мимо приложения. Исходный вид — в _items/_total для журнала
+// получил, просто мимо приложения. gc — заказ отменил сам гость (order_gcancel): не продажа и не ошибка персонала. Исходный вид — в _items/_total для журнала
 function finalOrders(ev0) {
   // «↩ Отменить» официанта: события отменённого действия не считаются
   const undone = new Set(ev0.filter((e) => e.k === 'undo').flatMap((e) => (e.acts || []).map((x) => `${x.k}|${x.id}|${x.t}`)));
   const ev = undone.size ? ev0.filter((e) => !undone.has(`${e.k}|${e.id}|${e.t}`)) : ev0;
-  const last = {}, voided = new Set();
+  const last = {}, voided = new Set(), self = new Set();
   for (const e of ev) {
-    if (e.k === 'order_edit' && e.id && e.items) last[e.id] = e;
+    if (e.k === 'order_gcancel') { voided.add(e.id); self.add(e.id); }
+    else if (e.k === 'order_edit' && e.id && e.items) last[e.id] = e;
     else if ((e.k === 'order_cancel' || e.k === 'order_reject') && e.id && !e.till) voided.add(e.id);
   }
   return ev.map((e) => {
     if (e.k !== 'order' || (!voided.has(e.id) && !last[e.id])) return e;
     const x = { ...e, _items: e.items, _total: e.total };
-    if (voided.has(e.id)) x.k = 'order_void';
+    if (voided.has(e.id)) Object.assign(x, { k: 'order_void' }, self.has(e.id) ? { gc: 1 } : {});
     else Object.assign(x, { total: last[e.id].total ?? e.total, items: last[e.id].items });
     return x;
   });
@@ -122,6 +123,7 @@ function reaction(ev) {
     redo: ev.filter((e) => e.k === 'order_redo').length,
     cancelled: ev.filter((e) => e.k === 'order_cancel' && !e.till).length,
     cancelledSum: ev.filter((e) => e.k === 'order_cancel' && !e.till).reduce((s, e) => s + (e.total || 0), 0),
+    gcancel: ev.filter((e) => e.k === 'order_gcancel').length, gcancelSum: ev.filter((e) => e.k === 'order_gcancel').reduce((s, e) => s + (e.total || 0), 0),
     reminders: ev.filter((e) => e.k === 'remind').length,
     unanswered: ev.filter((e) => e.k === 'call' && !acked.has(e.id)).length,
   };
@@ -191,7 +193,7 @@ const dishName = (r, all = false) => {
 };
 // Журнал визита: заказы и всё, что с ними делали (кто, когда, что добавили/убрали, переделка, отмена с причиной)
 const LOG_KINDS = new Set(['order', 'order_void', 'order_ack', 'order_edit', 'order_kitchen', 'order_ready', 'order_served', 'order_redo',
-  'order_cancel', 'order_reject', 'order_remove', 'paid', 'close', 'undo', 'call', 'call_ack', 'call_done', 'call_cancel', 'call_came', 'call_sold', 'call_why', 'remind', 'forgotten']);
+  'order_cancel', 'order_reject', 'order_gcancel', 'order_remove', 'paid', 'close', 'undo', 'call', 'call_ack', 'call_done', 'call_cancel', 'call_came', 'call_sold', 'call_why', 'remind', 'forgotten']);
 // Выбранное в группах меню по «блюдо|выбор» — названия вариантов акций («Наполеон») и цена
 const modsOf = (r) => new Map((r?.menu || []).flatMap((i) => (i.groups || []).flatMap((g) => (g.opts || []).map((o) => [`${i.id}|${o.id}`, o]))));
 // «Акция 1: Десерт» + выбранный вариант → «Акция 1: Десерт · Наполеон» (на всех языках названия)
@@ -224,6 +226,7 @@ function visitLog(events, name, mods) {
     if (e.del?.length) x.del = e.del;
     if (e.note) x.note = e.note;
     if (e.till) x.till = 1;
+    if (e.k === 'order_gcancel') Object.assign(x, { total: e.total, g: e.guest, src: e.phone ? 'phone' : 'tablet' });
     if (e.k === 'order_edit' || e.k === 'order_cancel' || e.k === 'paid') x.total = e.total;
     if (e.noKitchen) x.noKitchen = 1;
     if (e.k === 'undo') x.of = e.of;
@@ -594,7 +597,7 @@ function processErrors(ev, visits, ctxs, names = {}, rests = {}, tests = false, 
   const lines = (e) => (e._items || e.items || []).map(([id, qty, price]) => [(names[e.r] || ((x) => x))(id), qty, price]);
   const why = {};
   for (const e of ev) if ((e.k === 'order_cancel' || e.k === 'order_reject') && e.id) why[e.id] = { k: e.k, bn: e.bn || '', note: e.note || '' };
-  const cancelled = ev.filter((e) => e.k === 'order_void' && e.src !== 'staff')
+  const cancelled = ev.filter((e) => e.k === 'order_void' && !e.gc && e.src !== 'staff')
     .map((e) => ({ t: e.t, table: e.table, total: e._total ?? e.total ?? 0, src: e.phone ? 'phone' : 'tablet', g: e.guest || 1, items: lines(e), rest: rests[e.r] || '', ...why[e.id] }));
   const marked = [];
   for (const v of visits) {
@@ -641,7 +644,7 @@ export function restaurantReport({ log, db, r, from, to, staffNames, tests, dayF
     markAll: (() => { const m = all.filter((v) => !v.why || v.why === 'mark'); return { n: m.length, marked: m.filter((v) => v.why).length, ids: m.flatMap((v) => v.ids) }; })(),
     // по времени начала, новые сверху (в списке визиты идут в порядке завершения — забытый стол завершается позже)
     visits: [...all].sort((a, b) => b.from - a.from).slice(0, 300).map(({ events, staff, r: rid, ...v }) => ({ ...v, staff: [...staff],
-      cancelled: events.filter((e) => e.k === 'order_void').length, calls: callsOf(events), log: visitLog(events, dishName(r, true), modsOf(r)) })),
+      cancelled: events.filter((e) => e.k === 'order_void' && !e.gc).length, calls: callsOf(events), log: visitLog(events, dishName(r, true), modsOf(r)) })),
     staff: staffStats(ev, staffNames, to), tables: tableStats(ev), dishes: dishStats(ev, r), upsell: upsellStats(ev, r), boost: boostStats(ev, r, db.stats, days, devsOf(db, r), prev),
     promos: promoStats(ev, r, db.stats, days), avatar: avatarStats(ev, db.stats, rids, () => days), ...timeStats(ev),
   };

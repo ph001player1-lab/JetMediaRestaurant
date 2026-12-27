@@ -866,7 +866,7 @@ function pushRefState(x) {
   if (!x.ref) return {};
   const c = db.calls.find((y) => y.id === x.ref) || db.orders.find((y) => y.id === x.ref);
   if (!c) return {};
-  if (c.cancelled) return { refCancel: 1 }; // гость отменил вызов сам
+  if (c.cancelled || c.gcancel) return { refCancel: 1 }; // гость отменил вызов или заказ сам
   if (x.kind === 'ready') return c.servedAt ? { refAckAt: c.servedAt, refAckBy: c.servedBy || '' } : {}; // «готово» → «Подано»
   const ackAt = c.ackAt || c.doneAt || c.confirmedAt || 0;
   return ackAt ? { refAckAt: ackAt, refAckBy: c.ackBy || c.by || '' } : {};
@@ -2467,6 +2467,39 @@ function guestOrder(b) {
   return o;
 }
 
+// Гость отменил свой заказ на планшете (ребёнок отправил случайно). Только пока его никто не принял: «Подтвердить» или
+// «Официант подошёл» — дальше отменяет официант. С планшета — любой заказ стола, с телефона — только свой. У официантов заказ
+// пропадает и больше не напоминает; кто уже нажал «Иду» — получает уведомление. Не продажа и не ошибка персонала
+function guestOrderCancel(b) {
+  const t = guestOf(b);
+  if (!t) throw fail(400, 'device is not assigned');
+  const orders = openAt(db.orders, t.r, t.table), o = orders.find((x) => x.id === b.id && (!t.phone || (x.guest || 1) === t.n));
+  if (!o || o.gcancel) return {}; // стол закрыли или уже отменили
+  if (o.status !== 'pending' || o.came) return { kept: 'late' };
+  const now = Date.now();
+  Object.assign(o, { status: 'rejected', rejectedAt: now, cancelledAt: now, cancelledBy: '', gcancel: 1 });
+  hist(o, 'gcancel', t.name, { g: t.n });
+  logEvent(t.r.id, 'order_gcancel', { id: o.id, table: t.table, dev: t.dev || undefined, total: o.total, guest: t.n, phone: t.phone ? 1 : undefined, ms: now - o.at });
+  touchTable(t.r, t.table);
+  if (o.ackBy) notifyCancelled(t.r, o);
+  // за столом больше ничего не было — стол снова свободен
+  if (orders.length === 1 && !openAt(db.calls, t.r, t.table).length) {
+    o.closed = now;
+    logEvent(t.r.id, 'close', { table: t.table, guest: true });
+  }
+  save();
+  return {};
+}
+// «Новый заказ · ฿270 — гость отменил» — тому, кто нажал «Иду»
+function notifyCancelled(r, o) {
+  for (const s of Object.values(db.sessions)) {
+    if (s.restaurantId !== r.id || !s.onShift || !s.subs.length || (r.staff || []).find((m) => m.id === s.staffId)?.name !== o.ackBy) continue;
+    const L = PUSH_TEXT[s.lang] || PUSH_TEXT.en, kind = 'gcancel', ack = pushAckId(s, o.id, kind);
+    const data = { title: tableLabel(o.table, L.table), body: `✕ ${L.order} · ฿${o.total} — ${L.guestCancel}`, group: `order-${o.table}`, tag: `order-${o.table}-${Date.now()}`, ack };
+    for (const sub of s.subs) sendPush(sub, data, db.vapid).then((res) => pushRecord(s, sub, res, { kind, table: o.table, ack, ref: o.id }));
+  }
+}
+
 // Строки заказа по меню: цены и названия берём из меню, а не из запроса
 // «Заказ через официанта»: включено в ЛК или цена ฿0 (вино в ассортименте, рыба по весу) — гость видит «Цена у официанта»
 // и «Спросить официанта» вместо «Добавить». Бесплатные акции и блюда с платными вариантами — как обычно
@@ -2903,7 +2936,7 @@ function pushStale({ s, ref, kind }) {
   if (live) return '';
   const L = PUSH_TEXT[s.lang] || PUSH_TEXT.en;
   if (kind === 'kitchen') return `✓ ${L.kitchenDone}${by ? ` · ${by}` : ''}`;
-  return `✓ ${L[kind] || ''} — ${c?.cancelled ? L.guestCancel : !by && (c || o).came ? L.atTable : by ? L.takenBy.replace('{n}', by) : L.handled}`;
+  return `✓ ${L[kind] || ''} — ${c?.cancelled || o?.gcancel ? L.guestCancel : !by && (c || o).came ? L.atTable : by ? L.takenBy.replace('{n}', by) : L.handled}`;
 }
 
 // «Проверить уведомление»: через 10 секунд (успеть заблокировать экран) или через 6 минут — телефон успевает
@@ -3164,7 +3197,7 @@ function staffActionDo(b) {
     // Экран официанта отстаёт на несколько секунд: заказ уже подтвердил или отклонил кто-то другой, а вызов снят
     if (b.kind === 'order' && x.status !== 'pending') {
       if (x.status === status) return {};
-      throw fail(409, x.status === 'confirmed' ? `Заказ уже подтвердили${x.by ? `: ${x.by}` : ''}. Отменить его — кнопка «Отменить заказ»` : `Заказ уже отклонён${x.by ? `: ${x.by}` : ''}`);
+      throw fail(409, x.status === 'confirmed' ? `Заказ уже подтвердили${x.by ? `: ${x.by}` : ''}. Отменить его — кнопка «Отменить заказ»` : x.gcancel ? 'Гость сам отменил этот заказ' : `Заказ уже отклонён${x.by ? `: ${x.by}` : ''}`);
     }
     if (b.kind === 'call' && x.status === 'done') return {};
     if (b.kind === 'call' && status === 'ack' && x.status === 'new') logEvent(r.id, 'call_ack', { ...who, id: x.id, table: x.table, type: x.type, ms: Date.now() - x.at });
@@ -5361,6 +5394,7 @@ const PUBLIC = {
   'POST /api/guest/call': guestCall,
   'POST /api/guest/cancel': guestCancel,
   'POST /api/guest/came': guestCame,
+  'POST /api/guest/order-cancel': guestOrderCancel,
   'POST /api/guest/sold': guestSold,
   'POST /api/guest/cancel-why': guestCancelWhy,
   'POST /api/guest/join': guestJoin,
