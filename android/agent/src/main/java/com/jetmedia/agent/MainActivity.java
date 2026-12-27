@@ -529,7 +529,8 @@ public class MainActivity extends Activity {
     private void pollServer() {
         boolean ok = false, reached = false;
         String err = "";
-        final int to = fastPoll ? 6000 : 10000; // во время обрыва ждём ответа меньше — проверяем чаще
+        // во время обрыва ждём ответа меньше — проверяем чаще; на служебной сети (раздача с телефона) связь слабая — терпим дольше
+        final int to = isHelp(curSsid()) ? 15000 : fastPoll ? 6000 : 10000;
         try {
             JSONObject t = new JSONObject();
             WifiInfo wifiInfo = wifi().getConnectionInfo();
@@ -550,7 +551,7 @@ public class MainActivity extends Activity {
                     .put("screen", screenOn()).put("freeMb", freeMb())
                     .put("wifiV", prefs.getString("wifiV", "")).put("authFail", authFail == null ? JSONObject.NULL : authFail).put("nets", netsTelemetry())
                     .put("backup", backupId != -1 && curId() == backupId
-                            ? new JSONObject().put("ssid", curSsid()).put("since", backupSince) : JSONObject.NULL)
+                            ? new JSONObject().put("ssid", curSsid()).put("since", backupSince).put("help", isHelp(curSsid())) : JSONObject.NULL)
                     .put("url", prefs.getString("url", "")).put("voices", voiceList())
                     .put("hold", holdTelemetry())
                     // какой PIN сервисного меню у планшета (первые 8 знаков отпечатка) — портал показывает, кто уже получил новый
@@ -594,6 +595,9 @@ public class MainActivity extends Activity {
                 prefs.edit().putString("wifiCfg", wcfg.toString()).putString("wifiV", wcfg.optString("v")).putString("wifiIdxMap", "{}")
                         .putBoolean("wifiNew", true).apply();
             }
+            // свой ключ планшета (кнопка «Подготовить остальные» в портале) — тем, кого настроили без ключа: с ним приходят пароли Wi-Fi
+            String key = resp.optString("key");
+            if (key.length() >= 16 && !key.equals(prefs.getString("enroll", ""))) prefs.edit().putString("enroll", key).commit();
             // разрешены ли чужие открытые сети как запасные (включается в админке, по умолчанию — нет)
             prefs.edit().putBoolean("allowOpen", resp.optBoolean("allowOpenWifi", false)).apply();
             JSONArray commands = resp.optJSONArray("commands");
@@ -624,11 +628,16 @@ public class MainActivity extends Activity {
     //   разрешено в админке. Запасную сеть сначала проверяем: наш сервер должен ответить за 40 с, иначе уходим и час
     //   её не пробуем, свою из админки — 10 минут (у сетей кафе и отелей бывает страница входа без интернета). Других сетей нет — повторяем
     //   переподключение и выкл/вкл Wi-Fi каждые 3 минуты.
-    // На проверенной запасной сети стоим минимум 25 минут (без «пинг-понга»), потом пробуем основную: не ответила
+    // Служебная сеть (раздача с телефона, имя и пароль — из портала) — с полутора минут без связи ищем её каждые 30 с.
+    // На проверенной запасной сети стоим минимум 25 минут (без «пинг-понга»), на служебной — 5, потом пробуем основную: не ответила
     // за минуту — назад на запасную. Сеть, добавленную людьми, не удаляем никогда; каждое действие — в журнал.
     // шаг 1 — через 8 с после первого неудачного опроса (и второй неудачный), шаг 2 — минута без связи
     private static final long STEP1_MS = 8_000, STEP2_MS = 60_000, STEP3_MS = 180_000, STEP_GAP_MS = 30_000;
     private static final long TRIAL_MS = 40_000, MAIN_TRIAL_MS = 60_000, BACKUP_STAY_MS = 25 * 60_000, BAN_MS = 60 * 60_000;
+    private static final long HELP_AFTER_MS = 90_000, HELP_SCAN_MS = 30_000, HELP_TRIAL_MS = 60_000, HELP_STAY_MS = 5 * 60_000, HELP_BAN_MS = 2 * 60_000;
+    private static final long WEAK_OK_MS = 5 * 60_000; // столько без связи — пробуем и очень слабые сети
+    private long lastHelpScan;
+    private final java.util.Set<String> otherPass = new java.util.HashSet<>(); // сети, где после неудачи уже пробуем второй пароль
     private WifiManager.WifiLock wifiLock, wifiLockFast;
     private int step, outageFails, trialId = -1, backupId = -1, mainTrialBack = -1, trialLevel;
     private boolean everOk; // сервер хоть раз ответил после запуска — до этого сеть просто поднимается после включения
@@ -895,6 +904,8 @@ public class MainActivity extends Activity {
                     if (on) {
                         if (wasBackup) { backupId = -1; dropBackups(); }
                         netLog(curSsid(), curSsid(), "«" + switchTarget + "»: сервер отвечает — остаюсь" + (wasBackup ? ", запасные убрал" : ""));
+                    } else if (wasBackup) {
+                        netLog(curSsid(), curSsid(), "к «" + switchTarget + "» не подключился — остался на запасной «" + curSsid() + "»" + nextTry(switchTarget, now));
                     } else {
                         netLog(curSsid(), curSsid(), "к «" + switchTarget + "» не подключился — Android вернул на «" + curSsid() + "», "
                                 + banText(banSwitch(switchTarget, now)) + " её не пробую");
@@ -906,14 +917,16 @@ public class MainActivity extends Activity {
                 } else if (backupId != -1 && cur != -1 && cur != backupId) {
                     backupId = -1; // Android сам перешёл на другую сеть, и она работает
                     dropBackups();
-                } else if (backupId != -1 && cur == backupId && now - backupSince >= BACKUP_STAY_MS && isOwner()) {
+                } else if (backupId != -1 && cur == backupId && now - backupSince >= stayMs() && isOwner()) {
                     Candidate back = pick(false, true);
                     if (back == null) {
-                        backupSince = now; // основной сети рядом не видно — ещё 25 минут на запасной
+                        backupSince = now; // основной сети рядом не видно — ещё столько же на запасной
                     } else {
-                        switchTo(back.ssid, back.id, now, "25 мин на запасной сети — пробую вернуться на «" + back.ssid + "»");
+                        switchTo(back.ssid, back.id, now, "запасная сеть — пробую вернуться на «" + back.ssid + "»");
                     }
                 }
+                // на раздаче с телефона опрашиваем чаще: забрать новый пароль и быстрее освободить место следующему планшету
+                fastPoll = backupId != -1 && curId() == backupId && isHelp(curSsid());
                 steer(now);
                 hold(now);
                 return;
@@ -941,7 +954,7 @@ public class MainActivity extends Activity {
                 // страницу входа Android распознаёт сам — тогда не ждём 40 с
                 if (now < trialUntil && !why.startsWith("страница входа")) return; // сеть подключается и получает адрес — ждём
                 JSONObject an = adminNet(trialSsid);
-                boolean noJoin = why.startsWith("не подключилась");
+                boolean noJoin = why.startsWith("не подключилась"), help = isHelp(trialSsid);
                 if (an != null && noJoin) {
                     long[] f = joinFails.get(trialSsid);
                     if (f == null) { f = new long[] { 0, now }; joinFails.put(trialSsid, f); }
@@ -964,7 +977,8 @@ public class MainActivity extends Activity {
                                 + (sure ? "пароль не принят, похоже, его сменили" : "проверьте пароль и роутер") + "; снова попробую через час");
                     }
                 }
-                long rest = an != null ? 10 * 60_000 : BAN_MS; // свою сеть пробуем снова через 10 минут
+                // свою сеть пробуем снова через 10 минут, служебную — через 2: телефон могли занять другие планшеты
+                long rest = help ? HELP_BAN_MS : an != null ? 10 * 60_000 : BAN_MS;
                 banned.put(trialSsid, now + rest);
                 if (trialOurs) {
                     wm.removeNetwork(trialId);
@@ -972,7 +986,9 @@ public class MainActivity extends Activity {
                     added.remove(trialSsid);
                     keep("openAdded", added);
                 }
-                netLog(trialSsid, "", "запасная сеть (сигнал " + trialLevel + " dBm): " + why + " — ушёл, " + banText(rest) + " её не пробую");
+                netLog(trialSsid, "", (help ? "служебная" : "запасная") + " сеть (сигнал " + trialLevel + " dBm): " + why
+                        + (help && noJoin ? (wrongPassAt >= trialStart ? ", пароль раздачи не подошёл" : ", возможно, телефон занят другими планшетами") : "")
+                        + " — ушёл, " + banText(rest) + " её не пробую");
                 trialId = -1;
                 release();
                 wm.reconnect();
@@ -981,18 +997,29 @@ public class MainActivity extends Activity {
             }
             if (mainTrialBack != -1) {
                 if (now < mainTrialUntil) return;
-                netLog(curSsid(), "", "«" + switchTarget + "» не дала связи за минуту — вернулся обратно, " + banText(banSwitch(switchTarget, now)) + " её не пробую");
-                if (!curSsid().equals(switchTarget)) rewrite(switchTarget);
+                if (isOurs(mainTrialBack)) {
+                    backupId = mainTrialBack;
+                    backupSince = now;
+                    netLog(curSsid(), "", "«" + switchTarget + "» не дала связи за минуту — вернулся на запасную" + nextTry(switchTarget, now));
+                } else {
+                    netLog(curSsid(), "", "«" + switchTarget + "» не дала связи за минуту — вернулся обратно, " + banText(banSwitch(switchTarget, now)) + " её не пробую");
+                    if (!curSsid().equals(switchTarget)) rewrite(switchTarget);
+                }
                 wm.enableNetwork(mainTrialBack, true);
-                if (isOurs(mainTrialBack)) { backupId = mainTrialBack; backupSince = now; }
                 mainTrialBack = -1;
                 lastStepAt = now;
                 return;
             }
             if (reached) return; // сервер ответил ошибкой — Wi-Fi тут ни при чём
             long down = now - lastServerOk;
-            if (step > 0 && now - lastStepAt < STEP_GAP_MS) return; // новый обрыв — первый шаг сразу, без паузы
             String did;
+            // раздачу с телефона включают на несколько минут — ищем её чаще, чем идут остальные шаги
+            if (step >= 2 && down >= HELP_AFTER_MS && now - lastHelpScan >= HELP_SCAN_MS && (did = tryHelp(now)) != null) {
+                lastStepAt = now;
+                outageSteps += (outageSteps.isEmpty() ? "" : "; ") + did + " на " + fmtDown(down);
+                return;
+            }
+            if (step > 0 && now - lastStepAt < STEP_GAP_MS) return; // новый обрыв — первый шаг сразу, без паузы
             // нет связи: Android снова может подключиться к любой сохранённой сети (после восстановления — снова держимся)
             if (step == 0 && outageFails >= 2 && now - outageStart >= STEP1_MS) release();
             if (step == 0 && outageFails >= 2 && now - outageStart >= STEP1_MS) did = reconnect(down);
@@ -1088,6 +1115,75 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------- Служебная сеть: пароль Wi-Fi сменили без предупреждения, и планшету не через что получить новый. Тогда кто-то
+    // в ресторане на несколько минут включает на телефоне раздачу с именем и паролем из портала. Планшет выходит через неё,
+    // забирает новый пароль и сразу возвращается на сеть ресторана. Пока связь есть, эту сеть не трогаем и Android о ней не знает.
+    // Имя сравниваем без регистра и лишних пробелов: на телефоне его набирают руками («JM», «Jm»)
+    private static String plain(String s) {
+        return s == null ? "" : s.replace('\u00a0', ' ').replaceAll("[\u2018\u2019\u02bc`\u00b4]", "'").replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
+    }
+
+    private JSONObject helpNet(String ssid) {
+        JSONObject c = ssid == null || ssid.isEmpty() ? null : adminCfg();
+        JSONArray l = c == null ? null : c.optJSONArray("help");
+        if (l == null) return null;
+        for (int i = 0; i < l.length(); i++) {
+            JSONObject n = l.optJSONObject(i);
+            if (n != null && !n.optString("ssid").isEmpty() && plain(ssid).equals(plain(n.optString("ssid")))) return adminNet(ssid) == null ? n : null;
+        }
+        return null;
+    }
+
+    private boolean isHelp(String ssid) { return helpNet(ssid) != null; }
+
+    private String tryHelp(long now) {
+        lastHelpScan = now;
+        WifiManager wm = wifi();
+        String from = curSsid();
+        ScanResult best = null;
+        for (ScanResult s : wm.getScanResults()) {
+            Long ban = banned.get(s.SSID);
+            if (!isHelp(s.SSID) || s.SSID.equals(from) || (ban != null && ban > now)) continue;
+            if (best == null || s.level > best.level) best = s;
+        }
+        if (best == null) { wm.startScan(); return null; } // список обновится к следующей проверке
+        String pass = helpNet(best.SSID).optString("pass");
+        List<WifiConfiguration> saved = wm.getConfiguredNetworks();
+        if (saved != null) for (WifiConfiguration w : saved) if (nameOf(w).equals(best.SSID)) wm.removeNetwork(w.networkId);
+        WifiConfiguration conf = new WifiConfiguration();
+        conf.SSID = "\"" + best.SSID + "\"";
+        setKey(conf, best.capabilities.matches(".*(WEP|PSK|EAP|SAE).*") ? pass : ""); // раздачу включили без пароля — тоже подходит
+        int id = wm.addNetwork(conf);
+        if (id == -1) return null;
+        java.util.Set<String> added = names("openAdded");
+        added.add(best.SSID);
+        keep("openAdded", added);
+        wm.enableNetwork(id, true);
+        trialId = id;
+        trialSsid = best.SSID;
+        trialOurs = true;
+        trialStart = now;
+        trialUntil = now + HELP_TRIAL_MS;
+        trialLevel = best.level;
+        netLog(from, best.SSID, "нет связи с сервером " + fmtDown(now - lastServerOk) + " → служебная сеть с телефона, сигнал " + best.level + " dBm: иду за новым паролем");
+        return "служебная сеть «" + best.SSID + "»";
+    }
+
+    private long stayMs() { return isHelp(curSsid()) ? HELP_STAY_MS : BACKUP_STAY_MS; }
+
+    // С запасной сети не смогли вернуться на сеть ресторана. Есть второй пароль («пароль» / «новый пароль») — через 20 с пробуем его;
+    // оба не подошли — 10 минут эту сеть не трогаем и сразу берёмся за следующую из списка
+    private String nextTry(String ssid, long now) {
+        backupSince = now - stayMs() + 20_000;
+        JSONObject an = adminNet(ssid);
+        if (an != null && !an.optString("pass2").isEmpty() && otherPass.add(ssid)) {
+            writeNet(an, 1 - idxOf(ssid));
+            return ", попробую другой пароль из админки";
+        }
+        banned.put(ssid, now + 10 * 60_000);
+        return ", 10 мин её не пробую";
+    }
+
     // Другая сеть рядом: сохранённая, или чужая открытая (если разрешено в админке). Подключаемся на проверку
     private String tryBackup(long now) {
         Candidate c = pick(prefs.getBoolean("allowOpen", false), false);
@@ -1119,7 +1215,7 @@ public class MainActivity extends Activity {
 
     // Порядок при обрыве: основная из админки, другие сохранённые, открытые
     private int rank(Candidate c) {
-        return c.ours ? 2 : c.ssid.equals(primarySsid()) ? 0 : 1;
+        return (c.ours ? 2 : c.ssid.equals(primarySsid()) ? 0 : 1) + (c.level < -85 ? 3 : 0);
     }
 
     // Лучшая сеть рядом (кроме текущей и тех, что не прошли проверку за последний час). mainOnly — только
@@ -1132,6 +1228,7 @@ public class MainActivity extends Activity {
         long now = System.currentTimeMillis();
         Candidate best = null;
         int seen = 0, open = 0, bannedN = 0, bestOpen = -200;
+        int floor = now - lastServerOk >= WEAK_OK_MS ? -95 : -85; // давно без связи — годится и очень слабый сигнал
         for (ScanResult s : wm.getScanResults()) {
             if (s.SSID == null || s.SSID.isEmpty()) continue;
             String q = "\"" + s.SSID + "\"";
@@ -1142,7 +1239,8 @@ public class MainActivity extends Activity {
                 if (isOpen) { open++; bestOpen = Math.max(bestOpen, s.level); }
                 if (ban != null && ban > now) bannedN++;
             }
-            if (s.level < -85) continue; // слишком слабый сигнал — не меняем шило на мыло
+            if (s.level < floor) continue; // слишком слабый сигнал — не меняем шило на мыло
+            if (isHelp(s.SSID)) continue; // служебную сеть ищет tryHelp
             if (q.equals(current) || (ban != null && ban > now)) continue;
             Candidate c = null;
             if (noPass(s.SSID, now)) continue; // пароль не подходит — час не тратим на неё время
@@ -1155,7 +1253,7 @@ public class MainActivity extends Activity {
             if (better) best = c;
         }
         pickInfo = "рядом других сетей " + seen + ", открытых " + open
-                + (open > 0 ? ", самая сильная открытая " + bestOpen + " dBm" + (bestOpen < -85 ? " (слишком слабая)" : "") : "")
+                + (open > 0 ? ", самая сильная открытая " + bestOpen + " dBm" + (bestOpen < floor ? " (слишком слабая)" : "") : "")
                 + (bannedN > 0 ? ", не прошли проверку за последний час: " + bannedN : "")
                 + (allowOpen ? "" : "; открытые сети запрещены в админке");
         return best;
@@ -1323,7 +1421,8 @@ public class MainActivity extends Activity {
             want.add(ssid);
             banned.remove(ssid);
             if (cur.equals(ssid) && ok) continue; // подключены и связь есть — текущий пароль годится, ничего не трогаем
-            writeNet(n, 0);
+            // пришли за паролем на служебную сеть — значит, прежний не подошёл: вписан «новый пароль» — начинаем с него
+            writeNet(n, isHelp(cur) && !n.optString("pass2").isEmpty() ? 1 : 0);
         }
         java.util.Set<String> drop = names("wifiDrop");
         drop.addAll(names("adminSsids"));
@@ -1332,6 +1431,7 @@ public class MainActivity extends Activity {
         keep("adminSsids", want);
         lastHoldAt = 0; // записанные сети Android снова видит — «липкая» выключит их сразу, а не через 5 минут
         authBad.clear();
+        otherPass.clear();
         joinFails.clear();
         mainFails = 0;
         switchBan.clear();
@@ -1342,7 +1442,8 @@ public class MainActivity extends Activity {
                 + (want.isEmpty() ? "нет" : String.join(", ", want)) + (primary.isEmpty() ? ", основной нет — выбираю сам" : ", основная «" + primary + "»"));
         if (backupId != -1 && curId() == backupId) {
             Candidate c = pick(false, true);
-            if (c != null) switchTo(c.ssid, c.id, now, "сеть «" + c.ssid + "» из админки рядом — ухожу с запасной открытой");
+            if (c != null) switchTo(c.ssid, c.id, now, "сеть «" + c.ssid + "» из админки рядом — ухожу с запасной");
+            else backupSince = now - stayMs() + 20_000; // пока не видно — посмотрим ещё раз через 20 с
         }
     }
 

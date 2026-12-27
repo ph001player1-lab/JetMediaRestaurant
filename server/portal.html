@@ -194,6 +194,17 @@
       новый планшет подключится сам. Сети ресторана задаются в его карточке, сети отдельного планшета — кнопкой «Wi-Fi» у устройства.</p>
     <div id="fleetNetsBox"></div>
     <p><button onclick="saveFleet()"><b>Сохранить сети для всех</b></button></p></details>
+  <div class="form" style="display:block" id="helpBox" hidden>
+    <b>🔑 Если в ресторане сменят пароль Wi-Fi</b> <span id="helpReady"></span>
+    <p class="hint" style="margin:6px 0">Планшеты заранее помнят служебную сеть. Сменили пароль без предупреждения: 1) впишите новый пароль в карточку ресторана → «Wi-Fi ресторана»;
+      2) отправьте менеджеру текст: он на 5–10 минут включит на своём телефоне раздачу с этим именем и паролем. Планшеты сами заберут новый пароль и вернутся на Wi-Fi ресторана.</p>
+    <p style="margin:6px 0"><label style="display:inline-block">Имя служебной сети <input id="helpSsid" maxlength="32" style="width:130px"></label>
+      <label style="display:inline-block">Пароль (от 8 символов) <input id="helpPass" maxlength="63" autocomplete="off" style="width:150px"></label>
+      <button onclick="saveHelp()"><b>Сохранить</b></button>
+      <button onclick="copyHelp()">Скопировать текст для менеджера</button>
+      <button id="helpPrep" onclick="prepHelp()" hidden></button></p>
+    <details><summary class="hint">Показать текст для менеджера</summary><div id="helpText" style="white-space:pre-wrap;margin-top:6px"></div></details>
+  </div>
   <div class="form" style="display:block" id="verBox"></div>
   <div class="filters">
     <select id="fRest" onchange="renderDevices()"></select>
@@ -241,7 +252,7 @@
       <b>Wi-Fi ресторана</b> <small class="hint">— планшеты ресторана сохранят сеть сами (агент 0.1.17+), в сервисное меню лезть не нужно</small>
       <div id="rNetsBox"></div>
       <small class="hint">Можно несколько сетей; «основная» — на неё планшеты возвращаются, если она видна; без основной планшет сам выбирает по сигналу и стабильности.
-        Пароль сменили без предупреждения — планшеты уйдут на открытую сеть рядом (если разрешено в «Устройствах»), в Telegram придёт «🔑 сеть не пускает»: впишите новый пароль сюда.
+        Пароль сменили без предупреждения — впишите новый сюда и попросите менеджера включить раздачу с телефона: готовый текст — «Устройства» → «Если в ресторане сменят пароль Wi-Fi».
         Сменят по договорённости — заранее впишите «новый пароль». Свои сети можно задать и отдельному планшету (кнопка «Wi-Fi» у устройства), и всем планшетам сразу («Устройства»).</small>
       <div id="rWifiInfo" class="hint" style="margin-top:4px"></div>
     </div>
@@ -544,7 +555,17 @@ function fillRestFilter() {
     + '<option value="none">— не привязаны —</option>';
   $('fRest').value = [...$('fRest').options].some((o) => o.value === v) ? v : '';
 }
+// Готовы ли планшеты к смене пароля: новый агент, ключ и служебная сеть (сервер считает сам — d.ready)
+function renderReady() {
+  const l = devices.filter((d) => d.ready), n = (k) => l.filter((d) => d.ready === k).length, ok = n('ok'), left = l.length - ok;
+  const why = [[n('agent'), 'нужен новый агент'], [n('key'), 'ждут ключ'], [n('net'), 'получают служебную сеть']].filter(([k]) => k).map(([k, t]) => `${t}: ${k}`).join(', ');
+  $('helpReady').innerHTML = l.length ? `— ${left ? `<b class="offline">готовы ${ok} из ${l.length}</b> <span class="hint">(${why})</span>` : `<b class="online">готовы все ${l.length}</b>`}` : '';
+  const todo = l.filter((d) => d.ready === 'agent' || d.ready === 'key').length;
+  $('helpPrep').hidden = !todo;
+  $('helpPrep').textContent = `Подготовить остальные (${todo})`;
+}
 function renderDevices() {
+  renderReady();
   const wu = devices.filter(updWaits).length;
   $('noUpd').hidden = !wu;
   $('noUpd').textContent = `Отменить обновление агента (${wu})`;
@@ -636,11 +657,11 @@ function deviceRow(d, i) {
         : d.offAt && d.offAt >= d.lastSeen ? (d.offReason === 'battery' ? '🪫 выключился — сел аккумулятор' : d.offReason === 'screen' ? '😴 экран погашен' : '📴 выключен кнопкой') : '🔴 офлайн'}</b>${d.pending ? ` · в очереди: ${d.pending}` : ''}
         ${t.wifi ? `<br><small>Wi-Fi: ${esc(t.wifi)} · ${esc(t.rssi)} dBm${t.freq ? ` · ${t.freq < 3000 ? '2.4' : '5'} ГГц` : ''}</small>` : ''}
         ${t.authFail?.ssid ? `<br><small class="offline">🔑 сеть «${esc(t.authFail.ssid)}» не пускает — ${t.authFail.sure === false ? 'проверьте роутер и пароль' : 'похоже, сменили пароль'}</small>` : ''}
-        ${t.backup?.ssid ? `<br><small class="offline">📶 через открытую сеть «${esc(t.backup.ssid)}» с ${new Date(t.backup.since).toLocaleTimeString().slice(0, 5)}</small>` : ''}
+        ${t.backup?.ssid ? `<br><small class="offline">${t.backup.help ? '📱 через раздачу с телефона' : '📶 через открытую сеть'} «${esc(t.backup.ssid)}» с ${new Date(t.backup.since).toLocaleTimeString().slice(0, 5)}</small>` : ''}
         ${(() => { const p = t.apPin?.bssid ? t.apPin : t.pin?.bssid ? t.pin : null; // агент 0.1.20+ шлёт привязку как apPin (pin — отпечаток PIN)
           return p ? `<br><small class="hint" title="На прежней точке было 3 обрыва за 15 минут — планшет привязался к другой точке этой же сети">📌 точка …${esc(p.bssid.slice(-5))} (${esc(p.band)}) до ${new Date(p.until).toLocaleTimeString().slice(0, 5)} — частые обрывы были на …${esc(String(p.from || '').slice(-5))} (${esc(p.fromBand)})</small>` : ''; })()}
         ${t.hold?.ssid ? `<br><small class="hint" title="Агент 0.1.20+: пока связь есть, планшет держится этой сети — сам Android на другие сети не переключается. Уходит при обрыве, устойчиво слабом сигнале или на сеть 5 ГГц">🔒 держится «${esc(t.hold.ssid)}» с ${new Date(t.hold.since).toLocaleTimeString().slice(0, 5)}</small>` : ''}
-        ${d.noKey ? '<br><small class="warn" title="Настраивали без ключа регистрации. Планшет работает, но новые пароли Wi-Fi и PIN сервисного меню из портала не получит. Исправить: подключить по USB и запустить provision.cmd с файлом device-key.txt">🔑 без ключа: пароли Wi-Fi и PIN не получает</small>' : ''}
+        ${d.noKey ? `<br><small class="warn" title="Настраивали без ключа регистрации. Планшет работает, но новые пароли Wi-Fi и PIN сервисного меню из портала не получит. Исправить: кнопка «Подготовить остальные» вверху — ключ придёт по воздуху, пока планшет на связи">🔑 без ключа: ${d.keyWait ? 'ключ отправлен, ждём планшет' : 'пароли Wi-Fi и PIN не получает'}</small>` : ''}
         ${outagesBox(d)}
         ${crashesBox(d)}
         ${scanBox(d)}
@@ -824,6 +845,9 @@ async function loadWifiOpt() {
   $('wifiOpen').checked = r.allowOpen;
   if (!$('fleetBox').open || !$('fleetNets')) $('fleetNetsBox').innerHTML = netsHtml('fleetNets', r.fleet || []);
   $('fleetInfo').textContent = r.fleet?.length ? `— ${r.fleet.map((n) => n.ssid + (n.primary ? ' (основная)' : '')).join(', ')}` : '— не заданы';
+  $('helpBox').hidden = r.instance === 'test' || !r.helpText; // только в рабочей админке и с правом менять устройства
+  if (document.activeElement?.closest?.('#helpBox') == null) { $('helpSsid').value = r.help?.ssid || ''; $('helpPass').value = r.help?.pass || ''; }
+  $('helpText').textContent = r.helpText || '';
   $('wifiOpen').disabled = r.instance === 'test';
   if (r.instance === 'test') $('wifiOpenBox').title = 'Меняется в рабочей админке (app.jetmedia.dev) — планшеты связаны с рабочей';
 }
@@ -833,6 +857,24 @@ $('wifiOpen').onchange = async (e) => {
   await api('/api/devices/_wifi', 'POST', { allowOpen: on });
 };
 loadWifiOpt();
+async function saveHelp() {
+  const r = await api('/api/devices/_wifi', 'POST', { help: { ssid: $('helpSsid').value.trim(), pass: $('helpPass').value.trim() } });
+  if (r.error) return alert(r.error);
+  $('helpText').textContent = r.helpText || '';
+  document.activeElement?.blur();
+  loadDevices();
+  alert('Сохранено. Планшеты на связи запомнят служебную сеть в течение 15 секунд, остальные — когда включатся.');
+}
+function copyHelp() {
+  navigator.clipboard.writeText($('helpText').textContent).then(() => alert('Текст скопирован — вставьте его в сообщение менеджеру'), () => alert('Откройте «Показать текст», выделите и скопируйте вручную'));
+}
+async function prepHelp() {
+  const old = devices.filter((d) => d.ready === 'agent').length;
+  if (!confirm(`Подготовить планшеты к смене пароля Wi-Fi?\n${old ? `Агент обновится на планшетах: ${old} (по одному разу, занятый гостем планшет подождёт). ` : ''}Потом каждый сам получит ключ и служебную сеть.`)) return;
+  const r = await api('/api/devices/_ready', 'POST', {});
+  if (r.error) return alert(r.error);
+  loadDevices();
+}
 
 async function toAll(type) {
   const cmd = ask(type);

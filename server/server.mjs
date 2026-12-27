@@ -145,7 +145,7 @@ async function pullAllDevices() {
 // Пользовательские настройки (что задают админы и менеджеры) — с рабочей на тестовую, по кнопке в тестовом портале.
 // Рестораны целиком (меню, акции, персонал, столы, дизайн, схема зала…), реклама, ИИ-персонажи, админы, цены, Wi-Fi, PIN.
 // Заказы, вызовы, статистика, входы и уведомления тестовой остаются свои
-const SETTINGS_KEYS = ['restaurants', 'ads', 'characters', 'admins', 'pricing', 'fleetWifi', 'allowOpenWifi', 'servicePin', 'fxCustom', 'eleven'];
+const SETTINGS_KEYS = ['restaurants', 'ads', 'characters', 'admins', 'pricing', 'fleetWifi', 'helpNet', 'allowOpenWifi', 'servicePin', 'fxCustom', 'eleven'];
 const SETTINGS_BACKUP = path.join(DATA_DIR, 'before-settings-copy.json');
 function internalSettings(b, q, req) {
   if (INSTANCE !== 'prod' || !process.env.DEVICE_KEY || q.key !== process.env.DEVICE_KEY || req.headers['x-forwarded-for']) throw fail(403, 'forbidden');
@@ -750,6 +750,8 @@ function auditText(method, p, b) {
     return [`Заявка на подключение ${jr ? `${jr.name || ''} ${jr.phone}` : m[1]}: ${b.done === undefined ? 'удалена' : b.done ? 'обработана' : 'снова новая'}`];
   }
   if (p === '/api/devices/_wifi' && b.fleet !== undefined) return [`Wi-Fi для всех планшетов: ${(b.fleet || []).map((n) => n.ssid + (n.primary ? ' (основная)' : '')).join(', ') || 'сетей нет'}`];
+  if (p === '/api/devices/_wifi' && b.help !== undefined) return [`Служебная сеть планшетов: ${b.help?.ssid || ''}`];
+  if (p === '/api/devices/_ready') return ['Планшеты: подготовка к смене пароля Wi-Fi (агент и ключи)'];
   if (p === '/api/devices/_wifi') return [`Планшеты: чужие открытые Wi-Fi при потере связи — ${b.allowOpen ? 'разрешены' : 'запрещены'}`];
   if (p === '/api/devices/_channel') return [`${b.channel === 'test' ? 'На тестовую версию' : 'На рабочую версию'}: ${b.restaurantId ? db.restaurants[b.restaurantId]?.name || '' : 'вся сеть'}`, b.restaurantId];
   if ((m = p.match(/^\/api\/devices\/([^/]+)\/channel$/))) return [`Устройство ${dev(m[1])} → ${b.channel === 'test' ? 'тестовая' : 'рабочая'} версия`, db.devices[dev(m[1])]?.restaurantId];
@@ -857,7 +859,7 @@ function diagDevices(b, q, req) {
         pinFromAdmin: db.servicePin ? pin === db.servicePin.hash.slice(0, 8) : null, // PIN сервисного меню — из админки (сам PIN не показываем)
         offlineAlert: d.offlineAlert || 0, quiet: d.quiet || 0, lost: d.lost || '', menuAt: d.menuAt || 0, offAt: d.offAt || 0, offReason: d.offReason || '', onAt: d.onAt || 0, bootAt: d.bootAt || 0,
         ip: d.ip || '', telemetry, outages: d.outages || [], netlog: d.netlog || [], events: d.events || [], scan: d.scan || null, upd: d.upd || null,
-        pageFix: d.pageFix || null, keyOk: !DEVICE_KEY || d.keyV === KEY_V, noKey: d.noKey || 0,
+        pageFix: d.pageFix || null, keyOk: keyed(d), ready: readyOf(d), noKey: d.noKey || 0,
       };
     }),
     restaurants: Object.values(db.restaurants).map((r) => ({ id: r.id, name: r.name, hours: r.hours || null, used: hoursOf(r), detected: detected(r.id) })),
@@ -1023,6 +1025,36 @@ function send(res, code, data, type = 'application/json') {
 // ---------- Планшет
 
 const KEY_V = DEVICE_KEY ? crypto.createHash('sha256').update(DEVICE_KEY).digest('hex').slice(0, 8) : ''; // отпечаток нынешнего ключа
+// Свой ключ планшета (агент 0.1.23+): выдаём по воздуху тем, кого настроили без ключа, — кнопка «Подготовить остальные» в портале. Храним
+// только отпечаток. Чтобы ключ не ушёл чужому, назвавшемуся номером планшета, отдаём его лишь после нажатия кнопки, 10 минут,
+// и только в ту сеть, где планшет был при нажатии и откуда не уходил, — или где уже работает планшет этого ресторана с ключом.
+// Поле keyV для таких не ставим: прежняя версия сервера (после отката) свой ключ не знает и перестала бы их пускать
+const HELP_AGENT = 23, KEY_WAIT_MS = 48 * 3600_000, KEY_TRIES = 5;
+const agentNum = (t) => Number(String(t?.version || '').split('.')[2]) || 0;
+const keyed = (d) => !DEVICE_KEY || d.keyV === KEY_V || !!d.ownOk;
+const goodKey = (d, key) => !DEVICE_KEY || key === DEVICE_KEY || (!!d?.ownKey && typeof key === 'string' && sha256(key) === d.ownKey);
+function giveKey(d, now = Date.now()) {
+  const g = d.keyGrant;
+  if (!g || agentNum(d.telemetry) < HELP_AGENT) return '';
+  if (now - g.at > KEY_WAIT_MS || (g.from && now - g.from > 10 * 60_000) || g.n >= KEY_TRIES) { delete d.keyGrant; save(); return ''; }
+  const same = g.ip && d.ip === g.ip && !(d.ipAt > g.at) && now - g.at >= 60_000;
+  const mates = Object.values(db.devices).some((x) => x.id !== d.id && x.restaurantId === d.restaurantId && x.ip === d.ip && now - (x.lastSeen || 0) < 864e5
+    && DEVICE_KEY && keyed(x));
+  if (!same && !mates) return '';
+  const key = crypto.randomBytes(18).toString('base64url');
+  g.from ||= now;
+  g.n = (g.n || 0) + 1;
+  d.ownKey = sha256(key);
+  save();
+  return key;
+}
+// Готов ли планшет к тому, что пароль Wi-Fi сменят без предупреждения: новый агент, ключ, знает служебную сеть
+function readyOf(d) {
+  if (!d.restaurantId) return '';
+  if (agentNum(d.telemetry) < HELP_AGENT) return 'agent';
+  if (!keyed(d)) return 'key';
+  return db.helpNet?.ssid && d.telemetry?.wifiV === wifiFor(d).v ? 'ok' : 'net';
+}
 // Ждут подтверждения в портале: не больше 50 последних, не дольше суток, только нужные поля (прислать сюда может кто угодно)
 function addPending(b, req) {
   const id = String(b.id), t = b.telemetry && typeof b.telemetry === 'object' ? b.telemetry : {}, now = Date.now();
@@ -1040,13 +1072,23 @@ function devicePoll(b, q, req) {
   //  • планшет, который хоть раз пришёл с верным ключом, без него больше не пускаем: это кто-то чужой с его номером
   //    (или планшет перенастроили без ключа — тогда «Добавить» в портале);
   //  • добавленный вручную без ключа работает, но пароли Wi-Fi и отпечаток PIN не получает.
-  const keyOk = !DEVICE_KEY || b.key === DEVICE_KEY, was = db.devices[b.id];
-  if (!keyOk && (!was || was.keyV === KEY_V)) {
+  const was = db.devices[b.id], keyOk = goodKey(was, b.key);
+  if (!keyOk && (!was || was.keyV === KEY_V || was.ownOk)) {
     addPending(b, req);
     throw fail(403, 'bad device key');
   }
   const d = (db.devices[b.id] ??= { id: b.id, firstSeen: Date.now(), queue: [] });
-  if (keyOk && DEVICE_KEY && (d.keyV !== KEY_V || d.noKey)) { d.keyV = KEY_V; delete d.noKey; delete db.pending[b.id]; save(); }
+  if (keyOk && DEVICE_KEY && b.key === DEVICE_KEY && (d.keyV !== KEY_V || d.noKey || d.ownKey)) {
+    d.keyV = KEY_V;
+    for (const k of ['noKey', 'ownKey', 'ownOk', 'keyGrant']) delete d[k];
+    delete db.pending[b.id];
+    save();
+  } else if (keyOk && DEVICE_KEY && b.key !== DEVICE_KEY && (!d.ownOk || d.noKey)) {
+    d.ownOk = Date.now(); // планшет пришёл со своим ключом — дальше без него не пускаем
+    for (const k of ['noKey', 'keyGrant']) delete d[k];
+    delete db.pending[b.id];
+    save();
+  }
   if (!keyOk && !d.noKey) { d.noKey = Date.now(); save(); }
   if (d.restaurantId) { bump(`up|${d.restaurantId}|${day()}`); bump(`dup|${d.id}|${day()}`); }
   // обрыв глазами планшета (агент 0.1.14+): приходит с первым удачным опросом после двух и более неудачных
@@ -1104,7 +1146,9 @@ function devicePoll(b, q, req) {
   d.telemetry = b.telemetry || {};
   if (Date.now() - (d.lastSeen || 0) > ONLINE_MS) d.backAt = Date.now(); // снова на связи — сторож страницы ждёт её заново
   d.lastSeen = Date.now();
-  d.ip = ipOf(req);
+  const ip = ipOf(req);
+  if (d.ip && d.ip !== ip) d.ipAt = Date.now(); // сменился адрес, с которого выходит планшет
+  d.ip = ip;
   // Страница планшета сама восстанавливается: привязан к столу или входу, а показывает не ту страницу (например,
   // после переустановки агента загрузчиком) — шлём нужную. Страницу, заданную вручную кнопкой «Страница», не трогаем
   const want = d.urlWant !== undefined ? d.urlWant : d.restaurantId && placed(d) ? guestUrl(d) : null;
@@ -1120,11 +1164,14 @@ function devicePoll(b, q, req) {
   const out = { commands, allowOpenWifi: !!db.allowOpenWifi };
   // сеть ресторана из админки — только планшетам этого ресторана и только когда изменилась
   const wf = wifiFor(d);
-  if (keyOk && (wf.nets.length || d.telemetry.wifiV) && d.telemetry.wifiV !== wf.v) {
+  if (keyOk && (wf.v || d.telemetry.wifiV) && d.telemetry.wifiV !== wf.v) {
     const first = wf.nets.find((n) => n.ssid === wf.primary) || wf.nets[0] || {};
     // ssid / pass / pass2 — для агента 0.1.17 (он знает одну сеть)
-    out.wifi = { v: wf.v, nets: wf.nets, primary: wf.primary, ssid: first.ssid || '', pass: first.pass || '', pass2: first.pass2 || '' };
+    out.wifi = { v: wf.v, nets: wf.nets, primary: wf.primary, ssid: first.ssid || '', pass: first.pass || '', pass2: first.pass2 || '',
+      ...(wf.help ? { help: [wf.help] } : {}) };
   }
+  const key = keyOk ? '' : giveKey(d);
+  if (key) out.key = key;
   if (keyOk && db.servicePin) out.pin = { salt: db.servicePin.salt, hash: db.servicePin.hash };
   return out;
 }
@@ -1226,7 +1273,7 @@ setInterval(() => {
 function deviceBye(b) {
   const d = db.devices[b.id];
   if (!d) throw fail(404, 'unknown device');
-  if (DEVICE_KEY && b.key !== DEVICE_KEY) throw fail(403, 'bad device key');
+  if (!goodKey(d, b.key)) throw fail(403, 'bad device key');
   // Кнопку питания держат — открылось меню питания (агент 0.1.22+). Ещё не выключен: отметим, и если он тут же пропадёт,
   // будем знать, что его выключили долгим нажатием, а не сломался
   if (b.reason === 'menu') { d.menuAt = Date.now(); return {}; }
@@ -1389,7 +1436,9 @@ const hoursText = (h) => (h ? `${hhmm(h.from)}–${h.to === 0 ? '24:00' : hhmm(h
 
 // Обновление агента: команда дошла, но версия не сменилась (не скачалось, мало памяти, установка отклонена) — сервер
 // повторяет каждые 10 минут, пока планшет на связи, до 5 попыток; не вышло — сообщение в Telegram с последней причиной
-const UPD_EVERY = 10 * 60_000, UPD_TRIES = 5;
+const UPD_EVERY = 10 * 60_000, UPD_TRIES = 5, READY_MS = 3 * 864e5;
+const updStart = (d) => ({ at: Date.now(), from: d.telemetry?.version || '', tries: 1, lastTry: Date.now(), status: 'sent' });
+const queueUpdate = (d) => { d.queue.push({ type: 'update' }); d.upd = updStart(d); };
 setInterval(() => {
   const now = Date.now();
   for (const d of Object.values(db.devices)) {
@@ -1436,6 +1485,23 @@ function cleanNets(list) {
   return out;
 }
 db.fleetWifi ??= [];
+// Служебная сеть — одна на все планшеты: если пароль Wi-Fi сменили без предупреждения, в ресторане на несколько минут включают
+// раздачу с телефона с этим именем и паролем, планшеты забирают через неё новый пароль и возвращаются (агент 0.1.23+)
+db.helpNet ??= { ssid: 'JM', pass: '11223344' };
+function cleanHelp(n) {
+  const ssid = String(n?.ssid || '').trim().slice(0, 32), pass = String(n?.pass || '').trim();
+  if (!ssid) throw fail(400, 'Укажите имя служебной сети');
+  if (!/^[\x20-\x7e]{8,63}$/.test(pass)) throw fail(400, 'Пароль служебной сети — от 8 до 63 символов, латинские буквы и цифры: с другим телефон раздачу не включит');
+  const taken = [db.fleetWifi, ...Object.values(db.restaurants).map((r) => r.wifiList), ...Object.values(db.devices).map((d) => d.wifiList)]
+    .some((l) => (l || []).some((x) => x.ssid === ssid));
+  if (taken) throw fail(400, `Сеть «${ssid}» уже есть среди обычных сетей — для служебной нужно другое имя`);
+  return { ssid, pass };
+}
+// Что переслать менеджеру, когда планшеты встали
+const helpText = (n = db.helpNet) => `Планшеты потеряли Wi-Fi. Включите, пожалуйста, на телефоне раздачу интернета на 5–10 минут.
+iPhone: Настройки → Основные → Об этом устройстве → Имя: поставьте ${n.ssid}. Затем Настройки → Режим модема: пароль ${n.pass}, включите «Разрешать другим» и «Максимальная совместимость», этот экран не закрывайте.
+Android: Настройки → Точка доступа: имя ${n.ssid}, пароль ${n.pass}, диапазон 2,4 ГГц.
+Положите телефон рядом с планшетами, их экраны должны гореть. Когда все планшеты заработают, выключите раздачу и верните телефону прежнее имя.`;
 // прежняя одна сеть ресторана → список
 for (const r of Object.values(db.restaurants)) {
   if (r.wifi && !r.wifiList) r.wifiList = r.wifi.ssid ? [{ ssid: r.wifi.ssid, pass: r.wifi.pass || '', pass2: r.wifi.pass2 || '', primary: false }] : [];
@@ -1449,7 +1515,8 @@ function wifiFor(d) {
     if (!primary) primary = list.find((n) => n.primary)?.ssid || '';
     for (const n of list) if (!seen.has(n.ssid)) { seen.add(n.ssid); nets.push({ ssid: n.ssid, pass: n.pass, pass2: n.pass2, level }); }
   }
-  return { nets, primary, v: nets.length ? sha256(JSON.stringify([nets, primary])).slice(0, 10) : '' };
+  const help = agentNum(d.telemetry) >= HELP_AGENT && db.helpNet?.ssid ? db.helpNet : null;
+  return { nets, primary, help, v: nets.length || help ? sha256(JSON.stringify([nets, primary, ...(help ? [help] : [])])).slice(0, 10) : '' };
 }
 const netsPublic = (list, full) => (list || []).map((n) => (full ? n : { ssid: n.ssid, pass: n.pass ? '••••••••' : '', pass2: n.pass2 ? '••••••••' : '', primary: n.primary }));
 // Ресторан глазами админа без права редактирования: PIN, код ресторана, пароли Wi-Fi, ключи вебхука и экрана кухни скрыты
@@ -1464,32 +1531,40 @@ const netsSig = (list) => JSON.stringify(list || []);
 const wifiQueue = [], wifiSent = {};
 function wifiNews(d, kind, t) {
   wifiQueue.push({ at: Date.now(), kind, rid: d.restaurantId || '', dev: d.id,
-    ssid: kind === 'auth' ? t.authFail.ssid : t.backup?.ssid || '', via: t.backup?.ssid || '' });
+    ssid: kind === 'auth' ? t.authFail.ssid : t.backup?.ssid || '', help: !!t.backup?.help });
 }
 setInterval(() => {
   const now = Date.now(), ready = wifiQueue.filter((x) => now - x.at > 60_000);
   if (!ready.length) return;
   for (const x of ready) wifiQueue.splice(wifiQueue.indexOf(x), 1);
   const groups = {};
-  for (const x of ready) (groups[`${x.rid}|${x.kind}`] ??= []).push(x);
+  for (const x of ready) {
+    // за эту минуту всё уже решилось (забрал новый пароль через телефон) — хватит сообщения «вернулся»
+    const t = db.devices[x.dev]?.telemetry;
+    if ((x.kind === 'auth' && t && !t.authFail) || (x.kind === 'backup' && t && !t.backup)) continue;
+    (groups[`${x.rid}|${x.kind}`] ??= []).push(x);
+  }
   for (const [key, list] of Object.entries(groups)) {
     const [rid, kind] = key.split('|'), r = db.restaurants[rid];
     if (kind !== 'back' && now - (wifiSent[key] || 0) < 30 * 60_000) continue;
     // «не пускает» уже говорит, что планшеты на открытой сети — отдельное «через открытую сеть» не шлём
     if (kind === 'backup' && (groups[`${rid}|auth`] || now - (wifiSent[`${rid}|auth`] || 0) < 30 * 60_000)) continue;
-    wifiSent[key] = now;
     const devs = [...new Set(list.map((x) => x.dev))].map((id) => db.devices[id]).filter(Boolean);
+    wifiSent[key] = now;
     const names = devs.map((d) => (r && d.table ? tableLabel(d.table) : deviceName(d))).join(', ');
     const place = r ? r.name : 'Без ресторана', ssid = list[0].ssid;
-    const via = devs.map((d) => d.telemetry?.backup?.ssid).find(Boolean);
+    const back = devs.map((d) => d.telemetry?.backup).find(Boolean), via = back?.ssid, help = list.some((x) => x.help);
+    const where = `Рестораны → ${place} → Wi-Fi ресторана`;
     if (kind === 'auth') {
       tgAlert(`🔑 ${place}: ${names} — сеть «${ssid}» видна, но не пускает. ${devs.some((d) => d.telemetry?.authFail?.sure === false) ? 'Проверьте роутер и пароль Wi-Fi.' : 'Похоже, сменили пароль Wi-Fi.'}\n`
-        + `Если пароль новый, впишите его в админке: Рестораны → ${place} → Wi-Fi ресторана — планшеты получат его сами`
-        + (via ? ` (сейчас на связи через открытую сеть «${via}»).` : ' (как только выйдут на связь через открытую сеть рядом).'));
+        + `Если пароль новый, впишите его в админке: ${where} — планшеты получат его сами`
+        + (via ? ` (сейчас на связи через ${back.help ? 'раздачу с телефона' : 'открытую сеть'} «${via}»).` : ' (как только выйдут на связь через другую сеть).'));
+    } else if (kind === 'backup' && help) {
+      tgAlert(`📱 ${place}: ${names} — на связи через раздачу с телефона «${ssid}». Новый пароль Wi-Fi впишите в админке: ${where} — планшеты заберут его и вернутся сами`);
     } else if (kind === 'backup') {
       tgAlert(`📶 ${place}: ${names} — на связи через чужую открытую сеть «${ssid}»: сеть ресторана не даёт связи`);
     } else {
-      tgAlert(`✅ ${place}: ${names} — ${devs.length > 1 ? 'вернулись' : 'вернулся'} на сеть ресторана`);
+      tgAlert(`✅ ${place}: ${names} — ${devs.length > 1 ? 'вернулись' : 'вернулся'} на сеть ресторана${help ? ' после раздачи с телефона' : ''}`);
     }
   }
 }, 30_000).unref();
@@ -1752,9 +1827,15 @@ function lostWatch(now = Date.now()) {
       if (told) continue;
       const names = gone.map((x) => placeName(x) || x.id).sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
       const since = clock(Math.min(...gone.map((x) => x.offAt || x.lastSeen)));
-      tgAlert(gone.length >= mates.length * 0.8
+      const all80 = gone.length >= mates.length * 0.8;
+      tgAlert(all80
         ? `🔴 ${r.name}: без связи ${gone.length} из ${mates.length} планшетов с ${since} — пропал интернет или свет, либо ресторан закрылся раньше обычного`
         : `🟠 ${r.name}: сегодня уже не отвечают ${gone.length} из ${mates.length} планшетов: ${names.join(', ')} (первый — с ${since}). Похоже, их выключили или убрали со столов; если нет — проверьте роутер и питание. Пока они не вернутся, о следующих отдельно не пишу`);
+      // пароль Wi-Fi сменили без предупреждения — вторым сообщением: что сделать и готовый текст, который можно переслать
+      if (all80 && gone.some((x) => readyOf(x) === 'ok')) {
+        tgAlert(`🔑 ${r.name}: если там сменили пароль Wi-Fi, впишите новый в админке (Рестораны → ${r.name} → Wi-Fi ресторана) и перешлите менеджеру следующее сообщение`);
+        tgAlert(helpText());
+      }
     } else {
       note(d, 'one');
       (single[d.restaurantId || ''] ??= []).push(d);
@@ -5084,7 +5165,7 @@ function admin(method, p, b, me, q) {
     const pd = db.pending[decodeURIComponent(pm[1])];
     if (method === 'POST' && pm[2]) {
       // уже известный планшет перенастроили без ключа — снова пускаем (без паролей Wi-Fi), привязка к столу остаётся
-      if (db.devices[pd.id]) delete db.devices[pd.id].keyV;
+      if (db.devices[pd.id]) for (const k of ['keyV', 'ownKey', 'ownOk']) delete db.devices[pd.id][k];
       else db.devices[pd.id] = { id: pd.id, firstSeen: Date.now(), queue: [], telemetry: pd.telemetry, lastSeen: pd.lastSeen, ip: pd.ip };
     }
     if ((method === 'POST' && pm[2]) || (method === 'DELETE' && !pm[2])) {
@@ -5099,16 +5180,32 @@ function admin(method, p, b, me, q) {
       if (INSTANCE === 'test') throw fail(400, 'Меняется в рабочей админке (app.jetmedia.dev) — планшеты связаны с рабочей');
       if (b.allowOpen !== undefined) db.allowOpenWifi = !!b.allowOpen;
       if (b.fleet !== undefined) db.fleetWifi = cleanNets(b.fleet);
+      if (b.help !== undefined) db.helpNet = cleanHelp(b.help);
       save();
     }
-    return { allowOpen: !!db.allowOpenWifi, instance: INSTANCE, fleet: netsPublic(db.fleetWifi, permOf(me, 'devices') === 'edit') };
+    const full = permOf(me, 'devices') === 'edit';
+    return { allowOpen: !!db.allowOpenWifi, instance: INSTANCE, help: full ? db.helpNet : { ssid: db.helpNet.ssid, pass: '' }, helpText: full ? helpText() : '', fleet: netsPublic(db.fleetWifi, permOf(me, 'devices') === 'edit') };
+  }
+  // «Подготовить»: обновить агент там, где он старый, и выдать ключ тем, у кого его нет. Планшеты, которых нет на связи
+  // больше 3 дней (в ремонте, в запасе), не трогаем
+  if (method === 'POST' && p === '/api/devices/_ready') {
+    if (INSTANCE === 'test') throw fail(400, 'Меняется в рабочей админке (app.jetmedia.dev) — планшеты связаны с рабочей');
+    const now = Date.now();
+    let upd = 0, keys = 0;
+    for (const d of Object.values(db.devices)) {
+      if (!d.restaurantId || (scope && !scope.has(d.restaurantId)) || (b.restaurantId && d.restaurantId !== b.restaurantId) || now - (d.lastSeen || 0) > READY_MS) continue;
+      if (agentNum(d.telemetry) < HELP_AGENT) { upd++; if (!d.queue.some((c) => c.type === 'update') && !(d.upd && !d.upd.done)) queueUpdate(d); }
+      if (!keyed(d)) { keys++; d.keyGrant = { at: now, ip: d.ip || '', by: me.email }; }
+    }
+    save();
+    return { upd, keys };
   }
   if (method === 'GET' && p === '/api/devices') {
     const list = () => {
       const now = Date.now();
-      return Object.values(db.devices).filter((d) => !scope || scope.has(d.restaurantId)).map(({ queue, wifiList, keyV, ...d }) => {
+      return Object.values(db.devices).filter((d) => !scope || scope.has(d.restaurantId)).map(({ queue, wifiList, keyV, ownKey, keyGrant, ...d }) => {
         const r = db.restaurants[d.restaurantId];
-        return { ...d, online: now - d.lastSeen < ONLINE_MS, pending: (queue || []).length, work: workStats(d, now),
+        return { ...d, ready: now - (d.lastSeen || 0) > READY_MS ? '' : readyOf({ ...d, keyV, wifiList }), keyWait: !!keyGrant, online: now - d.lastSeen < ONLINE_MS, pending: (queue || []).length, work: workStats(d, now),
           outages: (d.outages || []).slice(0, 30).map((x) => (r && !isWorking(r, x.start, 0) ? { ...x, off: true } : x)) };
       });
     };
@@ -5395,7 +5492,7 @@ function admin(method, p, b, me, q) {
     d.queue.push(b);
     // «Страница» вручную: её и держим; пустая — снова страница стола (если привязан)
     if (b.type === 'url') { if (b.url) d.urlWant = String(b.url); else delete d.urlWant; }
-    if (b.type === 'update') d.upd = { at: Date.now(), from: d.telemetry?.version || '', tries: 1, lastTry: Date.now(), status: 'sent' };
+    if (b.type === 'update') d.upd = updStart(d);
     save();
     return {};
   }
