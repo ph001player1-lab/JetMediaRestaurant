@@ -449,38 +449,47 @@
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     }
-    // окошко поверх страницы: одна кнопка или ссылка — телефон и браузер разрешают отправку только сразу после нажатия
+    // Окошко поверх страницы: одна кнопка или ссылка — телефон и браузер разрешают отправку только сразу после нажатия.
+    // Нажатие дальше страницы не идёт: у приложения официантов и портала свои обработчики кнопок
     function popup(text, label, act) {
-      const d = document.createElement('div');
+      const d = document.createElement('div'), link = typeof act === 'string';
       d.className = 'jb-pop';
-      d.innerHTML = `<div><p>${esc(text)}</p>${label ? `<button class="jb-pdf" data-act="1">${esc(label)}</button> ` : ''}<button data-act="0">${t.bClose}</button></div>`;
-      d.onclick = (e) => { const b = e.target.closest('button'); if (b?.dataset.act === '1') act(); if (b || e.target === d) d.remove(); };
+      d.innerHTML = `<div><p>${esc(text)}</p>${!label ? '' : link ? `<a class="jb-pdf" href="${esc(act)}" target="_blank" rel="noopener">${esc(label)}</a> ` : `<button class="jb-pdf" data-pop="1">${esc(label)}</button> `}<button data-pop="0">${t.bClose}</button></div>`;
+      d.onclick = (e) => { e.stopPropagation(); const b = e.target.closest('button, a'); if (b?.dataset.pop === '1') act(); if (b || e.target === d) setTimeout(() => d.remove(), 0); };
       document.body.appendChild(d);
     }
     const message = () => { const x = report.net ? netTotals(report.net, report.cmp) : totals(report.boost); return `${reportName()} · ${periodFull()}\n${t.bAllO}: ${money(x.g)} (${num(x.o)})\n${t.bOf}: ${x.on + x.est ? upTo(x) : t.bNo}`; };
     const base64 = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
-    // С телефона — сам файл через «Поделиться», с компьютера — сообщение со ссылкой на PDF (действует 30 дней)
+    // С телефона — сам файл через «Поделиться». С компьютера, и если браузер телефона PDF не отдаёт (Samsung Internet говорит, что
+    // может, и отказывает) — сообщение со ссылкой на PDF, она действует 30 дней
     async function sendReport(to) {
       const app = to === 'wa' ? 'WhatsApp' : 'Telegram', probe = new File(['x'], 'x.pdf', { type: 'application/pdf' });
-      if (window.matchMedia?.('(pointer: coarse)').matches && navigator.canShare?.({ files: [probe] })) {
-        const f = await pdfFile(), go = () => navigator.share({ files: [f] });
-        try { await go(); } catch (e) { if (e.name === 'NotAllowedError') popup(t.bReady, `${t.bSend} ${app}`, () => go().catch(() => {})); else if (e.name !== 'AbortError') throw e; }
-        return;
+      const linkFor = async (f) => {
+        const r = await opt.savePdf({ pdf: await base64(f), name: fileName(), r: st.r });
+        if (!r?.url) throw new Error(r?.error || '');
+        return to === 'wa' ? `https://wa.me/?text=${encodeURIComponent(`${message()}\n${t.bLink}: ${r.url}`)}` : `https://t.me/share/url?url=${encodeURIComponent(r.url)}&text=${encodeURIComponent(message())}`;
+      };
+      const byLink = async (f) => popup(t.bReady, `${t.bSend} ${app}`, await linkFor(f));
+      if (window.matchMedia?.('(pointer: coarse)').matches) {
+        const f = await pdfFile();
+        if (!navigator.canShare?.({ files: [probe] })) return byLink(f);
+        const share = async () => { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') await byLink(f); } };
+        // отчёт готовился дольше, чем телефон помнит нажатие, — нужно нажать ещё раз
+        return navigator.userActivation && !navigator.userActivation.isActive ? popup(t.bReady, `${t.bSend} ${app}`, () => share().catch(failed)) : share();
       }
       // вкладку открываем сразу по нажатию, иначе браузер посчитает её рекламой и не пустит
       const w = window.open('', '_blank');
       try {
         if (w) { w.opener = null; w.document.body.textContent = t.bMake; }
-        const f = await pdfFile(), r = await opt.savePdf({ pdf: await base64(f), name: fileName(), r: st.r });
-        if (!r?.url) throw new Error(r?.error || '');
-        const url = to === 'wa' ? `https://wa.me/?text=${encodeURIComponent(`${message()}\n${t.bLink}: ${r.url}`)}` : `https://t.me/share/url?url=${encodeURIComponent(r.url)}&text=${encodeURIComponent(message())}`;
-        if (w) w.location.replace(url); else popup(t.bReady, `${t.bSend} ${app}`, () => window.open(url, '_blank', 'noopener'));
+        const f = await pdfFile();
+        if (w) w.location.replace(await linkFor(f)); else await byLink(f);
       } catch (e) { w?.close(); throw e; }
     }
+    const failed = (e) => popup(`${t.bErr}${e?.message && !/^(svg|jpeg)$/.test(e.message) ? ` (${e.message})` : ''}`);
     async function busy(b, job) {
       if (b.disabled) return;
       const was = b.innerHTML; b.disabled = true; b.textContent = t.bMake;
-      try { await job(); } catch (e) { popup(`${t.bErr}${e?.message && !/^(svg|jpeg)$/.test(e.message) ? ` (${e.message})` : ''}`); }
+      try { await job(); } catch (e) { failed(e); }
       b.disabled = false; b.innerHTML = was;
     }
     // Сколько не учтено как тестовое
@@ -750,7 +759,7 @@
 .js-bars i{display:block;width:100%;background:#c8553d;border-radius:3px 3px 0 0;min-height:1px}.js-bars span{font-size:9px;color:#8a7f76;margin-top:2px}.js-body h3{margin:18px 0 6px}
 .jb{background:#fff;border-radius:18px;padding:22px 26px;margin:14px 0 18px;box-shadow:0 1px 4px rgba(0,0,0,.07);color:#1f1a17;line-height:1.5}.jb *{box-sizing:border-box;min-width:0}
 .jb-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px 20px}.jb-head h3{margin:0;font-size:24px;line-height:1.2}.jb-head p{margin:3px 0 0;color:#6d635b;font-size:14px}
-.jb-btns{display:flex;flex-wrap:wrap;gap:8px}.jb-btns button,.jb-pop button{min-height:44px;padding:0 15px;border-radius:11px;border:1px solid #ded7cf;background:#fff;color:#1f1a17;cursor:pointer;font:inherit;font-size:15px;margin:0;width:auto;white-space:nowrap;display:inline-flex;align-items:center;gap:8px}.jb-btns svg{flex:none}
+.jb-btns{display:flex;flex-wrap:wrap;gap:8px}.jb-btns button,.jb-pop button,.jb-pop a{min-height:44px;padding:0 15px;border-radius:11px;border:1px solid #ded7cf;background:#fff;color:#1f1a17;cursor:pointer;font:inherit;font-size:15px;margin:0;width:auto;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;text-decoration:none}.jb-btns svg{flex:none}
 .jb .jb-pdf,.jb-pop .jb-pdf{background:#1f1a17;border-color:#1f1a17;color:#fff}.jb-btns button:disabled{opacity:.6;cursor:default}.jb .js-ctl{margin:18px 0 12px}.jb .js-tiles{margin:0}
 .jb-sum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 34px;margin:22px 0 0}.jb-sum span{display:block;font-size:15px;color:#6d635b}.jb-sum em{display:block;font-style:normal;font-size:15px;color:#6d635b;margin-top:3px}.jb-big{display:block;font-size:56px;line-height:1.05;font-weight:700;letter-spacing:-.025em;white-space:nowrap}.jb-big small{font-size:.42em;font-weight:600;letter-spacing:0;color:#6d635b}
 .jb-d{display:block;font-style:normal;font-size:14px;font-weight:600;margin-top:3px}.jb-part{display:flex;gap:2px;height:14px;border-radius:7px;overflow:hidden;margin:16px 0 0}.jb-part i{display:block;min-width:3px}

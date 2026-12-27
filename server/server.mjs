@@ -766,6 +766,7 @@ function auditText(method, p, b) {
   if ((m = p.match(/^\/api\/characters\/([^/]+)$/))) return [`Персонаж удалён: ${m[1]}`];
   if (p === '/api/eleven') return [b.key ? 'ElevenLabs: ключ изменён' : 'ElevenLabs: настройки изменены'];
   if (p === '/api/eleven/preview') return null;
+  if (p === '/api/stats/pdf') return null; // saveReport пишет сам, с названием отчёта
   if (p === '/api/geo/resolve') return null;
   if (p.startsWith('/api/telegram')) {
     const bt = db.tgBots.find((x) => p.includes(`/${x.id}`)) || db.tgBots.find((x) => x.id === b.id);
