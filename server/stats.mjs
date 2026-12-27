@@ -311,6 +311,66 @@ function upsellStats(ev, r) {
   return Object.values(by).map((x) => ({ ...x, conv: x.shown ? Math.round((100 * x.added) / x.shown) : 0 })).sort((a, b) => b.revenue - a.revenue || b.added - a.added);
 }
 
+// Допродажи: что гости заказали благодаря планшету. Каждая порция — из одного места, без двойного счёта:
+//   slide — «Заказать» на слайде карусели, hint — подсказка к заказу, av — совет персонажа, day — раздел «Блюдо дня»,
+//   promo — акция, которую взяли из меню. Источник приходит с заказом (via: [блюдо, откуда, порций, цена]).
+// Убрали блюдо из заказа или отменили заказ — не считается. Заказы до этого учёта (без via) — отдельно, оценкой:
+// блюда карусели и акции, блюда дня, принятые подсказки и советы — не больше этого (часть гости нашли в меню сами)
+const BOOST = ['slide', 'hint', 'av', 'day', 'promo'];
+function boostStats(ev, r, stats, days) {
+  const menu = new Map((r?.menu || []).map((i) => [i.id, i])), name = dishName(r), zero = () => ({ qty: 0, revenue: 0, orders: 0 });
+  const by = Object.fromEntries(BOOST.map((k) => [k, zero()])), total = zero(), est = zero(), dish = {};
+  const isPromo = (id) => String(id).startsWith('promo-');
+  let base = 0, since = 0;
+  const lastAdd = {}, lastRec = {}; // для оценки старых заказов: что добавили из подсказки и что советовал персонаж за этим столом
+  for (const e of ev) {
+    if (e.k === 'up_add' && !e.tst) (lastAdd[`${e.table}|${e.dish}`] ??= []).push(e.t);
+    if (e.k === 'av_rec' || e.k === 'av_add' || e.k === 'av_dish') lastRec[`${e.table}|${e.dish}`] = e.t;
+    if (e.k !== 'order' || e.src === 'staff') continue;
+    const left = {}, price = {};
+    for (const [id, qty, p] of e.items || []) { left[id] = (left[id] || 0) + qty; price[id] ??= p; }
+    const hit = new Set(), add = (box, qty, p) => { box.qty += qty; box.revenue += qty * (p || 0); };
+    if (!e.via) {
+      const k = (id) => `${e.table}|${id}`;
+      for (const [id, qty, p] of e.items || []) {
+        const adds = lastAdd[k(id)] || [], i = adds.findIndex((t) => e.t - t < 2 * 3600e3);
+        const n = isPromo(id) || menu.get(id)?.promo || menu.get(id)?.dayDish || (lastRec[k(id)] && e.t - lastRec[k(id)] < 3600e3) ? qty : i >= 0 ? 1 : 0;
+        if (i >= 0) adds.splice(0, i + 1);
+        if (n) { add(est, n, p); hit.add('est'); }
+      }
+      if (hit.size) est.orders++;
+      continue;
+    }
+    since ||= e.t;
+    base += e.total || 0;
+    const take = (id, k, n, p) => {
+      const q = Math.min(n, left[id] || 0);
+      if (!q || !by[k]) return;
+      left[id] -= q;
+      add(by[k], q, p); add(total, q, p); hit.add(k);
+      const x = (dish[`${k}|${id}`] ??= { id, k, name: name(id), ...zero() });
+      add(x, q, p); x.orders++;
+    };
+    for (const [id, k, n, p] of e.via) take(id, k, n, p);
+    for (const id of Object.keys(left)) if (isPromo(id)) take(id, 'promo', left[id], price[id]);
+    for (const k of hit) by[k].orders++;
+    if (hit.size) total.orders++;
+  }
+  const n = (k) => ev.filter((e) => e.k === k && !e.tst).length, taps = {};
+  for (const e of ev) if (e.k === 'sl_tap') taps[e.dish] = (taps[e.dish] || 0) + 1;
+  // карусель: каждый слайд ресторана — показы, нажатия «Заказать», заказано (и слайды, с которых не заказывают)
+  const imps = (id) => sumCounter(stats, `imp|${id}|${r.id}`, days);
+  const slides = [...(r?.promos || []).map((p) => ({ id: `promo-${p.id}`, name: p.name || '—', on: !!p.active, imps: imps(p.id) })),
+    ...(r?.menu || []).filter((i) => !i.fromPromo && (i.promo || taps[i.id])).map((i) => ({ id: i.id, name: name(i.id), on: !!i.promo && !i.hidden, imps: imps(i.id) }))]
+    .map((s) => ({ ...s, taps: taps[s.id] || 0, qty: dish[`slide|${s.id}`]?.qty || 0, revenue: dish[`slide|${s.id}`]?.revenue || 0 }))
+    .filter((s) => s.on || s.taps || s.qty).sort((a, b) => b.revenue - a.revenue || b.taps - a.taps || b.imps - a.imps);
+  const seen = { slide: slides.reduce((a, s) => a + s.imps, 0), hint: n('up_show'), av: n('av_rec'), day: null, promo: null };
+  const acts = { slide: n('sl_tap'), hint: n('up_add'), av: n('av_dish') + n('av_add'), day: null, promo: null };
+  return { since, base, total: { ...total, share: base ? +((100 * total.revenue) / base).toFixed(1) : null }, est,
+    rows: BOOST.map((k) => ({ k, shown: seen[k], acts: acts[k], ...by[k] })), slides,
+    dishes: Object.values(dish).sort((a, b) => b.revenue - a.revenue || b.qty - a.qty).slice(0, 30) };
+}
+
 function avatarStats(ev, stats, rids, daysOf) {
   const recDish = {};
   for (const e of ev) if (e.k === 'av_rec' || e.k === 'av_add') recDish[`${e.r}|${e.table}|${e.dish}`] = e.t;
@@ -498,7 +558,7 @@ export function restaurantReport({ log, db, r, from, to, staffNames, tests, dayF
     // по времени начала, новые сверху (в списке визиты идут в порядке завершения — забытый стол завершается позже)
     visits: [...all].sort((a, b) => b.from - a.from).slice(0, 300).map(({ events, staff, r: rid, ...v }) => ({ ...v, staff: [...staff],
       cancelled: events.filter((e) => e.k === 'order_void').length, calls: callsOf(events), log: visitLog(events, dishName(r, true), modsOf(r)) })),
-    staff: staffStats(ev, staffNames, to), tables: tableStats(ev), dishes: dishStats(ev, r), upsell: upsellStats(ev, r),
+    staff: staffStats(ev, staffNames, to), tables: tableStats(ev), dishes: dishStats(ev, r), upsell: upsellStats(ev, r), boost: boostStats(ev, r, db.stats, days),
     promos: promoStats(ev, r, db.stats, days), avatar: avatarStats(ev, db.stats, rids, () => days), ...timeStats(ev),
   };
 }
@@ -520,6 +580,7 @@ export function networkReport({ log, db, rids, from, to, tests, dayFrom = () => 
     const polls = sumCounter(db.stats, `up|${r.id}`, days);
     return {
       id: r.id, name: r.name, ...summary(mine), callMed: reaction(mine).callMed, devices,
+      boost: (({ total, est }) => ({ n: total.qty, sum: total.revenue, est: est.revenue }))(boostStats(mine, r, db.stats, days)),
       adScans: db.ads.reduce((s, a) => s + sumCounter(db.stats, `scan|${a.id}|${r.id}`, days), 0), leads: mine.filter((e) => e.k === 'lead').length,
       // Часов на связи в среднем на одно устройство в день (опрос раз в 15 секунд)
       uptimeH: devices ? +((polls * 15) / 3600 / devices / days.length).toFixed(1) : null,

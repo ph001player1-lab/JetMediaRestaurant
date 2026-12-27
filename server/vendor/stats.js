@@ -24,6 +24,10 @@
       visits: 'Журнал визитов столов', when: 'Когда', test: 'Тест', whyBefore: 'прошлые данные', nowOn: 'сейчас на смене', errTitle: 'Ошибки процесса', errMissed: 'Гость не дождался официанта', errCame: 'Официант подошёл, но не отметил в приложении', errCameCol: 'Подошёл без «Иду»', cameShort: '✅ официант подошёл, не отметил «Иду»', cameFor: 'стол закреплён за', why: { came: 'официант подошёл', waited: 'не дождались', notneeded: 'уже не нужно', mistake: 'нажали случайно' }, whyG: 'гость', whyIs: 'причина', whyNone: 'причина не выбрана', whyOld: 'причину не спрашивали (до обновления)', errMissedCol: 'Не дождались официанта', missWaiter: '🔔 вызов официанта', missBill: '🧾 просил счёт', missWait: 'ждал', missRem: 'напоминаний', missCancel: 'гость отменил сам', missExpired: 'снят по времени', callsCol: 'Вызовы', callAnswer: 'ответ', callNoAnswer: 'без ответа', errAll: 'все рестораны', vAll: 'Все', vMoney: 'С деньгами', vEmpty: 'Без денег', vCancel: 'С ошибкой', vTest: 'Тестовые', vByTime: 'по времени', vByColor: 'по цвету', vOrder: 'Порядок', errHint: 'Стремимся к нулю: заказ гостя не должен отменяться сотрудником, а настоящий заказ — помечаться тестовым. Нажмите, чтобы увидеть каждый.', errCancel: 'Заказы гостей, отменённые сотрудниками', errMarked: 'Заказы, помеченные тестовыми', errCancelled: 'отменил', errRejected: 'отклонил', errMarkedBy: 'пометил', errStaffOrder: 'заказ сотрудника', errCancelCol: 'Отменено заказов гостей', errMarkedCol: 'Помечено тестовыми', partly: 'частично: {m} из {n}', allPeriod: 'все за период', markAllQ: 'Пометить тестовыми все визиты за выбранный период ({n})? Они не войдут в статистику.', unmarkAllQ: 'Снять «Тест» со всех визитов за период ({n})? Они снова войдут в статистику.', whyStaff: 'тестовый сотрудник',
       visitsHint: 'Визит — от первого вызова или заказа до «Закрыть стол». Отметьте «Тест», чтобы визит не шёл в статистику.',
       manager: 'менеджер', waiter: 'официант',
+      bT: 'Допродажи — что заказали благодаря планшету', bHint: 'Каждая порция считается один раз — по тому, откуда гость добавил блюдо в корзину. Отменённые и тестовые заказы не входят. Если гость увидел блюдо в карусели, а потом сам нашёл его в меню, это не считается.',
+      bSum: 'Сумма допродаж', bShare: 'Доля в заказах гостей', bOrd: 'Заказов с допродажей', bBy: 'Откуда заказали', bFrom: 'Откуда', bShown: 'Показали', bActs: 'Нажали', bOrdered: 'Заказали порций',
+      bSrc: { slide: 'Карусель — «Заказать» на слайде', hint: 'Подсказки к заказу', av: 'Совет ИИ-персонажа', day: 'Раздел «Блюдо дня»', promo: 'Акции, взятые из меню' },
+      bSlides: 'Карусель — что показали и что заказали', bSlide: 'Слайд', bTap: 'Нажали «Заказать»', bDishes: 'Что допродали', bOff: 'сейчас не показывается', bSince: 'Точный учёт — с', bNoYet: 'Точный учёт начнётся с первого заказа после обновления.', bEst: 'Заказы до начала учёта — оценка, не больше', bPor: 'порций', bCol: 'Допродажи', bUpTo: 'до',
     },
     en: {
       today: 'Today', yesterday: 'Yesterday', d7: '7 days', d30: '30 days', month: 'This month', from: 'From', to: 'to', show: 'Show',
@@ -47,6 +51,10 @@
       visits: 'Table visits log', when: 'When', test: 'Test', whyBefore: 'earlier data', nowOn: 'on shift now', errTitle: 'Process errors', errMissed: 'Guest gave up waiting for the waiter', errCame: 'Waiter came but did not mark it in the app', errCameCol: 'Came without “Going”', cameShort: '✅ waiter came, did not press “Going”', cameFor: 'table assigned to', why: { came: 'the waiter came', waited: 'waited too long', notneeded: 'no longer needed', mistake: 'pressed by mistake' }, whyG: 'guest', whyIs: 'reason', whyNone: 'no reason chosen', whyOld: 'reason not asked (before the update)', errMissedCol: 'Gave up waiting', missWaiter: '🔔 waiter call', missBill: '🧾 bill request', missWait: 'waited', missRem: 'reminders', missCancel: 'guest cancelled', missExpired: 'cleared by timeout', callsCol: 'Calls', callAnswer: 'answer', callNoAnswer: 'no answer', errAll: 'all restaurants', vAll: 'All', vMoney: 'With money', vEmpty: 'No money', vCancel: 'With an error', vTest: 'Test', vByTime: 'by time', vByColor: 'by colour', vOrder: 'Order', errHint: 'Aim for zero: a guest order should not be cancelled by staff, and a real order should not be marked as test. Tap to see each one.', errCancel: 'Guest orders cancelled by staff', errMarked: 'Orders marked as test', errCancelled: 'cancelled', errRejected: 'rejected', errMarkedBy: 'marked by', errStaffOrder: 'staff order', errCancelCol: 'Guest orders cancelled', errMarkedCol: 'Marked as test', partly: 'partly: {m} of {n}', allPeriod: 'all in period', markAllQ: 'Mark all visits in the selected period as test ({n})? They will not count in statistics.', unmarkAllQ: 'Unmark all visits in the period ({n})? They will count in statistics again.', whyStaff: 'test staff',
       visitsHint: 'A visit lasts from the first call or order until “Close table”. Tick “Test” to keep a visit out of the statistics.',
       manager: 'manager', waiter: 'waiter',
+      bT: 'Extra sales — ordered thanks to the tablet', bHint: 'Each portion is counted once, by where the guest added the dish from. Cancelled and test orders are left out. If a guest saw a dish in the carousel and later found it in the menu, it is not counted.',
+      bSum: 'Extra sales', bShare: 'Share of guest orders', bOrd: 'Orders with extra sales', bBy: 'By source', bFrom: 'Source', bShown: 'Shown', bActs: 'Tapped', bOrdered: 'Portions ordered',
+      bSrc: { slide: 'Carousel — “Order” on a slide', hint: 'Order suggestions', av: 'AI host advice', day: '“Dish of the day” section', promo: 'Promos taken from the menu' },
+      bSlides: 'Carousel — shown and ordered', bSlide: 'Slide', bTap: 'Tapped “Order”', bDishes: 'What was sold', bOff: 'not shown now', bSince: 'Exact count since', bNoYet: 'Exact counting starts with the first order after the update.', bEst: 'Orders before counting started — estimate, at most', bPor: 'portions', bCol: 'Extra sales', bUpTo: 'up to',
     },
     th: {
       today: 'วันนี้', yesterday: 'เมื่อวาน', d7: '7 วัน', d30: '30 วัน', month: 'เดือนนี้', from: 'จาก', to: 'ถึง', show: 'แสดง',
@@ -70,6 +78,10 @@
       visits: 'บันทึกการใช้โต๊ะ', when: 'เวลา', test: 'ทดสอบ', allPeriod: 'ทั้งหมดในช่วงนี้', markAllQ: 'ทำเครื่องหมายทุกการใช้โต๊ะในช่วงนี้เป็นการทดสอบ ({n})? จะไม่นับในสถิติ', unmarkAllQ: 'ยกเลิกเครื่องหมายทดสอบทั้งหมดในช่วงนี้ ({n})? จะกลับมานับในสถิติ', partly: 'บางส่วน: {m} จาก {n}', errMissed: 'แขกรอพนักงานไม่ไหว', errCame: 'พนักงานมาแล้วแต่ไม่กดในแอป', errCameCol: 'มาโดยไม่กด «กำลังไป»', cameShort: '✅ พนักงานมาแล้ว ไม่ได้กด «กำลังไป»', cameFor: 'โต๊ะของ', why: { came: 'พนักงานมาแล้ว', waited: 'รอนานเกินไป', notneeded: 'ไม่ต้องการแล้ว', mistake: 'กดผิด' }, whyG: 'แขก', whyIs: 'เหตุผล', whyNone: 'ไม่ได้เลือกเหตุผล', whyOld: 'ไม่ได้ถามเหตุผล (ก่อนอัปเดต)', errMissedCol: 'แขกรอไม่ไหว', missWaiter: '🔔 เรียกพนักงาน', missBill: '🧾 ขอเช็คบิล', missWait: 'รอ', missRem: 'การแจ้งเตือน', missCancel: 'แขกยกเลิกเอง', missExpired: 'ล้างเพราะหมดเวลา', callsCol: 'การเรียก', callAnswer: 'ตอบ', callNoAnswer: 'ไม่มีคนตอบ', errTitle: 'ข้อผิดพลาดของกระบวนการ', errAll: 'ทุกร้าน', vAll: 'ทั้งหมด', vMoney: 'มียอดเงิน', vEmpty: 'ไม่มียอดเงิน', vCancel: 'มีข้อผิดพลาด', vTest: 'ทดสอบ', vByTime: 'ตามเวลา', vByColor: 'ตามสี', vOrder: 'เรียง', errHint: 'เป้าหมายคือศูนย์: ออเดอร์ของแขกไม่ควรถูกพนักงานยกเลิก และออเดอร์จริงไม่ควรถูกทำเครื่องหมายว่าทดสอบ แตะเพื่อดูแต่ละรายการ', errCancel: 'ออเดอร์แขกที่พนักงานยกเลิก', errMarked: 'ออเดอร์ที่ทำเครื่องหมายว่าทดสอบ', errCancelled: 'ยกเลิก', errRejected: 'ปฏิเสธ', errMarkedBy: 'ทำเครื่องหมายโดย', errStaffOrder: 'ออเดอร์พนักงาน', errCancelCol: 'ออเดอร์แขกที่ถูกยกเลิก', errMarkedCol: 'ทำเครื่องหมายทดสอบ', nowOn: 'อยู่ในกะตอนนี้', whyBefore: 'ข้อมูลเก่า', whyStaff: 'พนักงานทดสอบ',
       visitsHint: 'การใช้โต๊ะ: ตั้งแต่การเรียกหรือออร์เดอร์แรกจนถึง “ปิดโต๊ะ” ติ๊ก “ทดสอบ” เพื่อไม่นับในสถิติ',
       manager: 'ผู้จัดการ', waiter: 'พนักงาน',
+      bT: 'ยอดขายเพิ่ม — สั่งเพราะแท็บเล็ต', bHint: 'แต่ละที่นับครั้งเดียว ตามจุดที่แขกกดเพิ่มเมนู ไม่รวมออร์เดอร์ที่ยกเลิกและออร์เดอร์ทดสอบ ถ้าแขกเห็นเมนูบนสไลด์แล้วไปหาในเมนูเอง จะไม่นับ',
+      bSum: 'ยอดขายเพิ่ม', bShare: 'สัดส่วนในออร์เดอร์ของแขก', bOrd: 'ออร์เดอร์ที่มียอดขายเพิ่ม', bBy: 'แยกตามที่มา', bFrom: 'มาจาก', bShown: 'แสดง', bActs: 'แตะ', bOrdered: 'จำนวนที่สั่ง',
+      bSrc: { slide: 'สไลด์ — ปุ่ม “สั่ง”', hint: 'คำแนะนำเพิ่มเติม', av: 'คำแนะนำจากผู้ช่วย AI', day: 'หมวด “เมนูประจำวัน”', promo: 'โปรโมชันที่เลือกจากเมนู' },
+      bSlides: 'สไลด์ — แสดงและสั่ง', bSlide: 'สไลด์', bTap: 'แตะ “สั่ง”', bDishes: 'เมนูที่ขายเพิ่มได้', bOff: 'ตอนนี้ไม่แสดง', bSince: 'นับแบบละเอียดตั้งแต่', bNoYet: 'เริ่มนับแบบละเอียดจากออร์เดอร์แรกหลังอัปเดต', bEst: 'ออร์เดอร์ก่อนเริ่มนับ — ประมาณ ไม่เกิน', bPor: 'ที่', bCol: 'ยอดขายเพิ่ม', bUpTo: 'ไม่เกิน',
     },
   };
   const TZ = 7 * 3600e3;
@@ -140,6 +152,18 @@
     function avatarHtml(a) {
       return `<h3>${t.avatar}</h3><div class="js-cards">${card(t.shows, a.shows)}${card(t.talks, a.talks)}${card(t.recs, a.recs)}
         ${card(t.dishOpens, a.dishOpens)}${card(t.adds, a.adds)}${card(t.ordered, a.ordered)}</div>`;
+    }
+    // Допродажи: сумма и доля, по источникам, по слайдам карусели и по блюдам. Старые заказы (до учёта) — одной строкой, оценкой
+    function boostHtml(b) {
+      if (!b) return '';
+      const d10 = (ts) => new Date(ts + TZ).toISOString().slice(0, 10).split('-').reverse().join('.'), num = (v) => (v == null ? '—' : Number(v).toLocaleString('en')), raw = (v) => v ?? '';
+      const est = b.est.qty ? `<p class="js-hint">${t.bEst} <b>${money(b.est.revenue)}</b> (${t.bPor}: ${b.est.qty})</p>` : '';
+      const head = `<h3>${t.bT}</h3><p class="js-hint">${t.bHint} ${b.since ? `${t.bSince} ${d10(b.since)}.` : t.bNoYet}</p>`;
+      if (!b.since && !b.slides.some((x) => x.taps)) return head + est;
+      return `${head}<div class="js-cards">${card(t.bSum, money(b.total.revenue))}${card(t.bShare, b.total.share == null ? '—' : `${b.total.share}%`)}${card(t.qty, b.total.qty)}${card(t.bOrd, b.total.orders)}</div>${est}`
+        + table('boost', t.bBy, [[t.bFrom, 'k', (v) => esc(t.bSrc[v] || v), (v) => t.bSrc[v] || v], [t.bShown, 'shown', num, raw], [t.bActs, 'acts', num, raw], [t.bOrdered, 'qty'], [t.sum, 'revenue', money, (v) => v]], b.rows)
+        + (b.slides.length ? table('boostSl', t.bSlides, [[t.bSlide, 'name', (v, r) => `${esc(v)}${r.on ? '' : ` <small class="js-hint">(${t.bOff})</small>`}`, (v) => v], [t.bShown, 'imps', num, raw], [t.bTap, 'taps'], [t.bOrdered, 'qty'], [t.sum, 'revenue', money, (v) => v]], b.slides) : '')
+        + (b.dishes.length ? table('boostD', t.bDishes, [[t.dish, 'name'], [t.bFrom, 'k', (v) => esc(t.bSrc[v] || v), (v) => t.bSrc[v] || v], [t.qty, 'qty'], [t.sum, 'revenue', money, (v) => v]], b.dishes) : '');
     }
     // Сколько не учтено как тестовое
     const excludedHtml = (d) => (!d.tests && d.excluded?.visits ? `<p class="js-hint">🧪 ${t.excluded}: ${d.excluded.visits} ${t.visitsN}, ${d.excluded.orders} ${t.ordersN}, ${money(d.excluded.total)}</p>` : '');
@@ -237,7 +261,7 @@
     const hoursCell = (v, a, b, open) => `${esc(v ?? '—')}${a ? `<br><small class="js-hint">${span(a, b, open)}</small>` : ''}`;
     const hoursCsv = (v, a, b, open) => (a ? `${v} (${span(a, b, open)})` : v);
     function restaurantHtml(d) {
-      return errorsHtml(d.errors, d.name || '') + visitsHtml(d) + summaryHtml(d.summary, d.prev, d.reaction) + excludedHtml(d)
+      return errorsHtml(d.errors, d.name || '') + visitsHtml(d) + summaryHtml(d.summary, d.prev, d.reaction) + excludedHtml(d) + boostHtml(d.boost)
         + table('staff', t.staff, [[t.name, 'name'], [t.callsAcked, 'calls'], [t.react, 'callMed', dur, durCsv], [t.ordersAcked, 'orders'],
           [t.sum, 'ordersSum', money, (v) => v], [t.paid, 'paid'], [t.shiftH, 'shiftH', (v, r) => hoursCell(v, r.shiftFrom, r.shiftOpen ? null : r.shiftTo, r.shiftOpen), (v, r) => hoursCsv(v, r.shiftFrom, r.shiftTo, r.shiftOpen)],
           [t.activeH, 'activeH', (v, r) => hoursCell(v, r.firstAct, r.lastAct), (v, r) => hoursCsv(v, r.firstAct, r.lastAct)], [t.days, 'days']], d.staff)
@@ -272,6 +296,7 @@
       const n = d.network;
       return (d.restaurant ? '' : errorsHtml(n.errors, t.errAll) + summaryHtml(n.summary, n.prev, n.reaction))
         + table('network', t.network, [[t.rest, 'name'], [t.orders, 'orders'], [t.revenue, 'revenue', money, (v) => v], [t.avg, 'avg', money, (v) => v],
+          [t.bCol, 'boost', (v) => (v?.n ? `${v.n} · ${money(v.sum)}` : v?.est ? '' : '0') + (v?.est ? ` <small class="js-hint">${t.bUpTo} ${money(v.est)}</small>` : ''), (v) => (v?.n ? v.sum : v?.est ? `<= ${v.est}` : 0)],
           [t.calls, 'calls'], [t.react, 'callMed', dur, durCsv], [t.conversion, 'conversion', (v) => (v == null ? '—' : `${v}%`)],
           [t.errCancelCol, 'errCancel', errCell, (v) => (v?.n ? `${v.n} / ${v.sum}` : 0)], [t.errMarkedCol, 'errMarked', errCell, (v) => (v?.n ? `${v.n} / ${v.sum}` : 0)],
           [t.errMissedCol, 'errMissed', (v) => (v?.n ? `<b class="js-down">${v.n}</b>` : '<span class="js-up">0</span>'), (v) => v?.n || 0],

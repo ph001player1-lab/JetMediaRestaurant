@@ -1186,11 +1186,40 @@ function setHtml(el, html) {
 // ---------- Корзина переживает перезапуск страницы (обновление агента, сбой): тот же визит стола и не дольше срока
 // очистки корзины. Агенту сообщаем, что гость занят планшетом, — обновление подождёт
 var CART_KEY = 'jmCart:' + (KEY || D), cartSaved = '';
+// ---------- Допродажи: откуда блюдо попало в корзину. VIA: ключ корзины → { slide: 1 } — сколько порций добавили со слайда
+// карусели (slide), из подсказки (hint), по совету персонажа (av), из раздела «Блюдо дня» (day). Уходит вместе с заказом.
+// Нажали «Заказать» на слайде или «Показать блюдо» у персонажа, а добавили чуть позже из меню — источник тот же (UP.hot, 30 минут)
+var VIA = {};
+function hotFrom(id, src) { UP.hot[id] = { s: src, t: Date.now() }; }
+function addCart(k, n, src) {
+  var id = k.split('|')[0], h = UP.hot[id];
+  if ((!src || src === 'day') && h && Date.now() - h.t < 30 * 60000) src = h.s;
+  cart[k] = (cart[k] || 0) + n;
+  if (!src) return;
+  var v = VIA[k] || (VIA[k] = {});
+  v[src] = (v[src] || 0) + n;
+  delete UP.hot[id];
+}
+// «+» в корзине: все порции строки пришли из одного места — и эта оттуда же
+function viaOnly(k) {
+  var v = VIA[k] || {}, a = Object.keys(v);
+  return a.length === 1 && v[a[0]] >= cart[k] ? a[0] : '';
+}
+// строку убрали или порций стало меньше — лишнего не засчитываем
+function viaTrim() {
+  Object.keys(VIA).forEach(function (k) {
+    if (!cart[k]) { delete VIA[k]; return; }
+    var left = cart[k];
+    Object.keys(VIA[k]).forEach(function (x) { VIA[k][x] = Math.min(VIA[k][x], left); left -= VIA[k][x]; if (!VIA[k][x]) delete VIA[k][x]; });
+  });
+}
+function secSrc(el) { var x = el.closest('.msec'); return x && x.dataset.sec === DAY ? 'day' : ''; }
 function saveCart() {
+  viaTrim();
   var v = JSON.stringify(cart);
   if (v === cartSaved) return;
   cartSaved = v;
-  try { localStorage[CART_KEY] = JSON.stringify({ visit: (state && state.visit) || 0, at: Date.now(), cart: cart }); } catch (e) { /* без хранилища */ }
+  try { localStorage[CART_KEY] = JSON.stringify({ visit: (state && state.visit) || 0, at: Date.now(), cart: cart, via: VIA }); } catch (e) { /* без хранилища */ }
   agentActivity();
 }
 function restoreCart(s) {
@@ -1198,6 +1227,8 @@ function restoreCart(s) {
     var x = JSON.parse(localStorage[CART_KEY] || 'null');
     if (!x || x.visit !== (s.visit || 0) || Date.now() - x.at > ((s.timers || {}).cartMin || 15) * 60000) return;
     Object.keys(x.cart || {}).forEach(function (k) { if (MENU[k.split('|')[0]] && x.cart[k] > 0) cart[k] = x.cart[k]; });
+    VIA = x.via || {};
+    viaTrim();
     cartSaved = JSON.stringify(cart);
   } catch (e) { /* испорченная запись — пустая корзина */ }
 }
@@ -1415,9 +1446,9 @@ function cartTotal() {
 // Окно блюда с выбором — как в источнике меню: вариант (объём, размер), группы «выберите одно» и добавки-галочки,
 // доплаты «+30 ฿», выбор по умолчанию, количество и кнопка «Добавить · сумма»
 var pick = null;
-function openOptions(id, detail) {
+function openOptions(id, detail, src) {
   var i = MENU[id];
-  pick = { detail: !!detail, id: id, opt: (i.options || []).length ? i.options[0].key : '', mods: [], qty: 1, seen: {}, asked: false, remind: -1, need: false };
+  pick = { detail: !!detail, src: src || '', id: id, opt: (i.options || []).length ? i.options[0].key : '', mods: [], qty: 1, seen: {}, asked: false, remind: -1, need: false };
   (i.groups || []).forEach(function (g) {
     var d = g.opts.filter(function (o) { return o.def; });
     if (g.type === 'one') d = d.slice(0, 1);
@@ -1564,7 +1595,7 @@ function orderStatus(o) {
 var UP = upFresh(), upTimer = null;
 function upFresh() {
   return { shown: 0, seen: {}, no: {}, noCount: 0, turn: {}, logged: {}, asked: {}, sheetDone: false, open: null, pop: null,
-    t0: Date.now(), adds: 0, lastAdd: -99, lastT: 0, grp: null, grpSent: false, acted: true, showAt: 0, n: 0 };
+    t0: Date.now(), adds: 0, lastAdd: -99, lastT: 0, grp: null, grpSent: false, acted: true, showAt: 0, n: 0, hot: {} };
 }
 function upRaw() { return (state && state.upsell) || null; }
 function upHash(x) { var h = 0; for (var i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; return Math.abs(h); }
@@ -1720,7 +1751,7 @@ function upAdd(v) {
   if (hasChoice(i)) { UP.open = { rule: rid, mode: mode, id: id }; if (mode === 'popup') { upEvent('up_open', rid, id, mode); upLeave(); } openOptions(id); return; }
   upEvent('up_add', rid, id, mode, upPrice(i), mode === 'popup' ? upPopExtra(id) : {});
   if (mode === 'popup') UP.acted = true;
-  cart[id] = (cart[id] || 0) + 1;
+  addCart(id, 1, 'hint');
   toast(t('added'));
   renderAll();
   if (mode === 'sheet') upSheet(true);
@@ -1787,8 +1818,8 @@ function sendOrder() {
   if (VIEW) { cart = {}; $('cart').className = 'overlay'; renderAll(); toast(t('viewNote')); return; }
   if (sending) return;
   sending = true;
-  var items = Object.keys(cart).map(function (k) { var p = k.split('|'); return { id: p[0], opt: p[1] || '', mods: p[2] ? p[2].split(',') : [], qty: cart[k] }; });
-  var body = { items: items, rid: newRid() };
+  var items = Object.keys(cart).map(function (k) { var p = k.split('|'); return { id: p[0], opt: p[1] || '', mods: p[2] ? p[2].split(',') : [], qty: cart[k], via: VIA[k] }; });
+  var body = { items: items, rid: newRid(), vs: 1 }; // vs — страница считает допродажи (via)
   // нет связи — заказ встаёт в очередь и уйдёт сам; корзина очищается, как после отправки
   var queued = function () {
     enqueue('/api/guest/order', body);
@@ -2066,7 +2097,7 @@ var quietRender = false;
 function onSlideShown(s) {
   if (quietRender) return; // тот же слайд на другом языке — не новый показ
   slideAt = Date.now();
-  if ((s.type === 'ad' || s.type === 'promo') && !PREVIEW && !VIEW) post('/api/guest/impression', { id: s.id }).catch(function () {});
+  if ((s.type === 'ad' || s.type === 'promo' || s.type === 'item') && !PREVIEW && !VIEW) post('/api/guest/impression', { id: s.id }).catch(function () {});
   if (s.type === 'avatar' && !PREVIEW && !VIEW) post('/api/guest/impression', { kind: 'avatar' }).catch(function () {});
   if (s.type === 'avatar') {
     lastAvatarAt = Date.now();
@@ -2365,9 +2396,11 @@ $('info').addEventListener('pointerdown', function (e) { infoBg = e.target === $
 // «Заказать» на слайде акции: строка акции — в корзину, сразу показываем корзину
 function promoOrder(id) {
   if (!MENU[id]) return;
+  gEvent('sl_tap', id);
+  hotFrom(id, 'slide');
   hideAttract();
   if (MENU[id].ask || hasChoice(MENU[id])) { openOptions(id, MENU[id].ask); return; } // сначала выбрать вариант; «спросите официанта» — карточка блюда
-  cart[id] = (cart[id] || 0) + 1;
+  addCart(id, 1, 'slide');
   renderAll();
   renderCart();
   $('cart').className = 'overlay show';
@@ -2377,10 +2410,11 @@ function promoOrder(id) {
 function avatarAdd(id) {
   var i = MENU[id];
   if (!i) return;
+  hotFrom(id, 'av');
   if (i.ask) { hideAttract(); openOptions(id, true); return; }
   gEvent('av_add', id);
   if (hasChoice(i)) { hideAttract(); openOptions(id); return; }
-  cart[id] = (cart[id] || 0) + 1;
+  addCart(id, 1, 'av');
   renderFooter();
   toast(t('added'));
   upAfterAdd(id);
@@ -2436,7 +2470,7 @@ function recommendNode(tag) {
 function avatarAction(go) {
   holdUntil = Date.now() + 30000;
   if (!avTalked) { avTalked = true; gEvent('av_talk'); }
-  if (go.indexOf('dish:') === 0) gEvent('av_dish', go.slice(5));
+  if (go.indexOf('dish:') === 0) { gEvent('av_dish', go.slice(5)); hotFrom(go.slice(5), 'av'); }
   if (go === 'ordered') {
     avDismissedAt = Date.now();
     holdUntil = Date.now() + 8000; // договорит и уступит место карусели
@@ -2571,7 +2605,7 @@ document.addEventListener('click', function (e) {
     // карточка из подсказки: открываем блюдо, как из меню; добавят — засчитаем подсказке и вернём в корзину / «Дополнить заказ?»
     if (dish.dataset.up) { var up = dish.dataset.up.split('|'); UP.open = { rule: up[0], mode: up[1], id: dish.dataset.dish }; if (up[1] === 'popup') { upEvent('up_open', up[0], dish.dataset.dish, 'popup'); upLeave(); } }
     else UP.open = null;
-    openOptions(dish.dataset.dish, true);
+    openOptions(dish.dataset.dish, true, secSrc(dish));
     return;
   }
   var b = e.target.closest('button');
@@ -2583,7 +2617,7 @@ document.addEventListener('click', function (e) {
   else if (d.cat) goCat(d.cat);
   else if (d.diet) openDiet();
   else if (d.tagf !== undefined) { cat = d.tagf ? 'tag:' + d.tagf : null; $('cart').className = 'overlay'; renderAll(); $('items').scrollTop = 0; }
-  else if (d.add) { if (hasChoice(MENU[d.add])) openOptions(d.add); else { cart[d.add] = (cart[d.add] || 0) + 1; renderAll(); upAfterAdd(d.add); } }
+  else if (d.add) { if (hasChoice(MENU[d.add])) openOptions(d.add, false, secSrc(b)); else { addCart(d.add, 1, secSrc(b)); renderAll(); upAfterAdd(d.add); } }
   else if (d.upadd) upAdd(d.upadd);
   else if (d.upno) upDecline(d.upno);
   else if (d.upsend) { UP.sheetDone = true; sendOrder(); }
@@ -2618,9 +2652,9 @@ document.addEventListener('click', function (e) {
       return;
     }
     var pk = hasChoice(mi) ? pickKey() : pick.id, pl = lineOf(pk);
-    cart[pk] = (cart[pk] || 0) + pick.qty; $('cart').className = 'overlay'; toast(t('added')); renderAll();
     // добавили из подсказки (открыли карточку из всплывашки, корзины или «Дополнить заказ?»)
     var from = UP.open && UP.open.id === pick.id ? UP.open : null;
+    addCart(pk, pick.qty, from ? 'hint' : pick.src); $('cart').className = 'overlay'; toast(t('added')); renderAll();
     UP.open = null;
     if (from) {
       upEvent('up_add', from.rule, pick.id, from.mode, pl ? pl.price : mi.price, from.mode === 'popup' ? upPopExtra(pick.id) : {});
@@ -2631,7 +2665,7 @@ document.addEventListener('click', function (e) {
     } else upAfterAdd(pick.id);
   }
   else if (d.pmore) pickScrollTo(Number(b.dataset.gi));
-  else if (d.inc) { cart[d.inc]++; renderCart(); renderAll(); }
+  else if (d.inc) { addCart(d.inc, 1, viaOnly(d.inc)); renderCart(); renderAll(); }
   else if (d.dec) { if (--cart[d.dec] <= 0) delete cart[d.dec]; renderCart(); renderAll(); }
   else if (d.send) { if (!upSheet()) sendOrder(); }
   else if (d.why) sendWhy(d.why);

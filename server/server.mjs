@@ -2046,18 +2046,19 @@ function guestImpression(b) {
   const rid = d?.restaurantId, r = db.restaurants[rid];
   if (!r) throw fail(400, 'bad impression');
   if (b.kind === 'avatar') bump(`avshow|${rid}|${day()}`);
-  else if ((r.promos || []).some((p) => p.id === b.id)) bump(`imp|${b.id}|${rid}|${day()}`);
+  else if ((r.promos || []).some((p) => p.id === b.id) || (r.menu || []).some((i) => i.id === b.id && i.promo)) bump(`imp|${b.id}|${rid}|${day()}`); // акция или блюдо в карусели
   else if (db.ads.some((a) => a.id === b.id)) for (const key of [`${b.id}|${rid}|${day()}`, `${b.id}|*|${day()}`, `dimp|${b.d}|${day()}`]) bump(key);
   else throw fail(400, 'bad impression');
   saveLazy();
   return {};
 }
 
-// Действия гостя с ИИ-персонажем: разговор, рекомендация, «Показать блюдо», «Добавить» (не больше 200 в час на планшет)
+// Действия гостя: ИИ-персонаж (разговор, рекомендация, «Показать блюдо», «Добавить»), подсказки к заказу, «Заказать» на слайде
+// карусели — sl_tap (не больше 200 в час на планшет)
 const guestEventBudget = new Map();
 function guestEvent(b) {
   const t = tableOf(b.d);
-  if (!t || !['av_talk', 'av_rec', 'av_dish', 'av_add', 'up_show', 'up_add', 'up_no', 'up_ign', 'up_open', 'up_grp', 'call_arm'].includes(b.k)) throw fail(400, 'bad event');
+  if (!t || !['av_talk', 'av_rec', 'av_dish', 'av_add', 'up_show', 'up_add', 'up_no', 'up_ign', 'up_open', 'up_grp', 'call_arm', 'sl_tap'].includes(b.k)) throw fail(400, 'bad event');
   const hour = Math.floor(Date.now() / 3600e3), bud = guestEventBudget.get(b.d);
   const n = bud?.hour === hour ? bud.n : 0;
   if (n >= 200) return {};
@@ -2414,8 +2415,10 @@ function guestOrder(b) {
   const rid = ridOf(b), dup = byRid(db.orders, rid, t.r.id);
   if (dup) return dup;
   // каждая строка — гостя, который заказал (официант потом может перенести её на другого гостя)
-  const items = buildItems(t.r, b.items, true).map((i) => ({ ...i, g: t.n }));
+  const built = buildItems(t.r, b.items, true), items = built.map(({ via, ...i }) => ({ ...i, g: t.n }));
   if (!items.length) throw fail(400, 'empty order');
+  // допродажи: [блюдо, откуда, порций, цена] — в журнал событий; старая страница без vs источник не присылает
+  const via = b.vs ? built.flatMap((i) => Object.entries(i.via || {}).map(([s, n]) => [i.id, s, n, i.price])) : undefined;
   if (tableIsFree(t.r, t.table)) logEvent(t.r.id, 'open', { table: t.table });
   const o = {
     id: uid(), restaurantId: t.r.id, table: t.table, items,
@@ -2424,7 +2427,7 @@ function guestOrder(b) {
     hist: [{ t: Date.now(), k: 'new', by: t.name || '', src: t.phone ? 'phone' : 'tablet', g: t.n }],
   };
   db.orders.push(o);
-  logEvent(t.r.id, 'order', { id: o.id, table: t.table, dev: t.dev || undefined, total: o.total, items: evItems(items), lang: b.lang, guest: t.n, phone: t.phone ? 1 : undefined });
+  logEvent(t.r.id, 'order', { id: o.id, table: t.table, dev: t.dev || undefined, total: o.total, items: evItems(items), lang: b.lang, guest: t.n, phone: t.phone ? 1 : undefined, via });
   touchTable(t.r, t.table);
   notify(t.r.id, t.table, 'order', ` · ฿${o.total}`, false, t.n > 1 ? t : null, o.id);
   save();
@@ -2440,6 +2443,14 @@ const askOf = (i) => !!i.askWaiter || (!i.fromPromo && !(Number(i.price) > 0) &&
 const guestMenuOf = (r) => (r.menu || []).filter(onMenu).map((i) => ({
   ...pubItem(i), ...(i.photo ? { photo: mirrored(i.photo) } : {}), ...(askOf(i) ? { ask: true } : {}),
 }));
+// Откуда блюдо попало в корзину гостя: слайд карусели, подсказка, совет персонажа, раздел «Блюдо дня»; порций — не больше, чем в строке
+const VIA_SRC = ['slide', 'hint', 'av', 'day'];
+function cleanVia(v, qty) {
+  const out = {};
+  let left = qty;
+  for (const s of VIA_SRC) { const n = Math.min(left, Math.max(0, Math.round(Number(v?.[s])) || 0)); if (n) { out[s] = n; left -= n; } }
+  return out;
+}
 // Блюда заказа в журнале событий: [id, порций, цена] и выбор в группах (для статистики вариантов акций)
 const evItems = (items) => items.map((i) => [i.id, i.qty, i.price, ...(i.mods?.length ? [i.mods] : [])]);
 function buildItems(r, list, guest = false) {
@@ -2473,6 +2484,7 @@ function buildItems(r, list, guest = false) {
         picked.map((o) => o.name[l] || Object.values(o.name)[0] || '').join(' · ')])) : undefined;
       const price = base + extra;
       return {
+        ...(guest && x.via ? { via: cleanVia(x.via, Math.min(99, x.qty | 0)) } : {}),
         id: m.id, opt: opt?.key || '', name, price, qty: Math.min(99, x.qty | 0), ...(g >= 1 && g <= 99 ? { g } : {}), ...(m.sku ? { sku: m.sku } : {}),
         ...(picked.length ? { mods: picked.map((o) => o.id), ml } : {}),
       };
