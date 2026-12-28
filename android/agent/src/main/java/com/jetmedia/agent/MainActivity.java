@@ -803,7 +803,8 @@ public class MainActivity extends Activity {
     // (тогда сети снова включаем — выбирают Android и шаги восстановления), устойчиво слабый сигнал, частые обрывы,
     // основная сеть из админки или сеть 5 ГГц рядом, когда стоим на 2,4 ГГц (steer). Перезапуск агента — всё включаем
     private static final long HOLD_EVERY_MS = 5 * 60_000, WEAK_MS = 2 * 60_000;
-    private long lastHoldAt, weakSince;
+    private static final int FAR_DB = 20; // другая сеть сильнее на столько — «намного сильнее»
+    private long lastHoldAt, weakSince, farSince;
     private boolean holdRefusedNoted;
 
     private void hold(long now) {
@@ -880,9 +881,8 @@ public class MainActivity extends Activity {
                 fastPoll = false;
                 if (counted) recordOutage(outageWifi.optString("ssid"), outageStart); // — на счёт той сети
                 String main = primarySsid();
-                if (main.isEmpty() || !main.equals(curSsid())) mainOkSince = 0;
-                else if (mainOkSince == 0 || counted) mainOkSince = now;
-                else if (now - mainOkSince >= 60 * 60_000) mainFails = 0; // час без обрывов на основной — снова доверяем ей
+                if (counted || !okSsid.equals(curSsid())) { okSsid = curSsid(); okSince = now; }
+                else if (now - okSince >= 60 * 60_000) switchFails.remove(okSsid); // час без обрывов — снова доверяем этой сети
                 outageStart = 0;
                 outageFails = 0;
                 outageSteps = "";
@@ -1262,15 +1262,16 @@ public class MainActivity extends Activity {
     // ---------- Сети из админки: для всех планшетов, ресторана и этого планшета — сервер присылает итоговый список.
     // Сохраняем их сами (в сервисное меню лезть не нужно); удалённые в админке — забываем (ту, через которую сейчас
     // есть связь, — когда перейдём на другую). «Основная» — держимся её, когда она видна. Основной нет — выбираем сами:
-    // переходим на другую сеть из списка, только если она явно лучше по сигналу и стабильности (счёт за сутки).
+    // переходим на другую сеть из списка, только если она явно лучше по сигналу и стабильности (последние часы).
     // Пароль сменили: есть «новый пароль» — пробуем его; нет — «не пускает» (сервер напишет в Telegram), а связь держим
     // через открытую сеть рядом, пока в админке не впишут новый пароль — он придёт через неё
-    private static final long AUTH_BAD_MS = 60 * 60_000, SWITCH_BAN_MS = 20 * 60_000, MAIN_BAN_MAX_MS = 2 * 3_600_000L;
+    private static final long AUTH_BAD_MS = 60 * 60_000, SWITCH_BAN_MS = 20 * 60_000, BAN_MAX_MS = 2 * 3_600_000L;
     private final Map<String, Long> authBad = new HashMap<>(), switchBan = new HashMap<>();
     private final Map<String, long[]> joinFails = new HashMap<>(); // сеть → сколько раз подряд не подключилась и с какого времени
     private volatile long wrongPassAt; // когда Android последний раз сказал «пароль не принят»
-    private long trialStart, mainOkSince;
-    private int mainFails; // сколько раз подряд основная сеть подвела
+    private long trialStart, okSince;
+    private String okSsid = ""; // на какой сети стоим без обрывов с okSince
+    private final Map<String, Integer> switchFails = new HashMap<>(); // сколько раз подряд переход на сеть не удался
     private long lastSteer, lastSwitchAt, lastScanAt, lastStatsSave;
     private String switchTarget = "";
     private JSONObject stats;
@@ -1383,10 +1384,11 @@ public class MainActivity extends Activity {
         if (an != null) writeNet(an, idxOf(ssid));
     }
 
-    // Не возвращаться на сеть: обычно 20 минут; основную, которая подводит раз за разом, — 20, 40, 80 минут, потом 2 часа
+    // Не возвращаться на сеть, которая подвела: 20 минут, потом 40, 80 и 2 часа
     private long banSwitch(String ssid, long now) {
-        long ms = SWITCH_BAN_MS;
-        if (ssid.equals(primarySsid())) ms = Math.min(MAIN_BAN_MAX_MS, SWITCH_BAN_MS << Math.min(3, mainFails++));
+        Integer n = switchFails.get(ssid);
+        switchFails.put(ssid, n == null ? 1 : n + 1);
+        long ms = Math.min(BAN_MAX_MS, SWITCH_BAN_MS << Math.min(3, n == null ? 0 : n));
         switchBan.put(ssid, now + ms);
         return ms;
     }
@@ -1433,7 +1435,7 @@ public class MainActivity extends Activity {
         authBad.clear();
         otherPass.clear();
         joinFails.clear();
-        mainFails = 0;
+        switchFails.clear();
         switchBan.clear();
         boolean hadFail = authFail != null;
         authFail = null;
@@ -1462,8 +1464,10 @@ public class MainActivity extends Activity {
     // Раз в минуту, пока связь есть: держимся основной; без основной — переходим, только если другая сеть явно лучше:
     // на текущей 2 обрыва Wi-Fi за 30 минут (пропажа интернета в ресторане — только с 4-го раза: на соседней сети обычно
     // тот же интернет) или сигнал хуже -75 dBm дольше 2 минут (а там сильнее на 10 dB и не слабее -70), или стоим на
-    // 2,4 ГГц, а рядом сеть из админки на 5 ГГц с хорошим сигналом (от -67 dBm). Текущую сеть удалили в админке — уходим
-    // на любую другую из списка (от -72 dBm). Чаще раза в 20 минут сами не переходим
+    // 2,4 ГГц, а рядом сеть из админки на 5 ГГц с хорошим сигналом (от -67 dBm), или другая сеть намного сильнее (на 20 dB),
+    // а здесь сигнал слабее -70 либо были обрывы за час. Другая сеть должна быть спокойной (quiet): судим по последним часам,
+    // а не по суткам — иначе после перегруженного вечера планшет весь следующий день стоял бы на слабом усилителе.
+    // Текущую сеть удалили в админке — уходим на любую другую из списка (от -72 dBm). Чаще раза в 20 минут сами не переходим
     private void steer(long now) {
         if (!isOwner() || !screenOn() || trialId != -1 || mainTrialBack != -1 || now - lastSteer < 60_000) return;
         lastSteer = now;
@@ -1485,6 +1489,9 @@ public class MainActivity extends Activity {
         int rssi = info == null ? -100 : info.getRssi();
         boolean on24 = info != null && info.getFrequency() > 0 && info.getFrequency() < 3000;
         weakSince = rssi < -75 ? (weakSince == 0 ? now : weakSince) : 0;
+        int strongest = -200; // самая сильная из других сетей; стоим на 5 ГГц — сравниваем только с 5 ГГц (2,4 всегда «громче»)
+        for (Map.Entry<String, Integer> e : (on24 ? vis : vis5).entrySet()) if (!e.getKey().equals(cur)) strongest = Math.max(strongest, e.getValue());
+        farSince = rssi < -65 && strongest >= -65 && strongest >= rssi + FAR_DB ? (farSince == 0 ? now : farSince) : 0;
         boolean removed = names("wifiDrop").contains(cur);
         if (!primary.isEmpty() && !removed) {
             Integer lv = vis.get(primary);
@@ -1498,25 +1505,28 @@ public class MainActivity extends Activity {
         int out30 = outages(cur, now - 30 * 60_000), wifi30 = count(cur, "w", now - 30 * 60_000);
         boolean weak = weakSince != 0 && now - weakSince >= WEAK_MS;
         boolean often = wifi30 >= 2 || out30 >= 4, bad = often || weak || removed;
-        // стоим на 2,4 ГГц, а у этой же сети точки на 5 ГГц нет — смотрим, нет ли рядом сети из админки на 5 ГГц
-        boolean want5 = !bad && on24 && !vis5.containsKey(cur);
-        if (!bad && !want5) return; // текущая сеть в порядке
+        boolean far = !bad && farSince != 0 && now - farSince >= WEAK_MS && (rssi < -70 || outages(cur, now - 60 * 60_000) > 0);
+        // стоим на 2,4 ГГц, а у этой же сети точки на 5 ГГц нет или она далеко — нет ли рядом сети из админки на 5 ГГц
+        Integer own5 = vis5.get(cur);
+        boolean want5 = !bad && !far && on24 && (own5 == null || own5 < -67);
+        if (!bad && !far && !want5) return; // текущая сеть в порядке
         String best = null;
         int bestLv = -200, bestAvail = -1;
-        for (Map.Entry<String, Integer> e : (want5 ? vis5 : vis).entrySet()) {
+        for (Map.Entry<String, Integer> e : (want5 || (far && !on24) ? vis5 : vis).entrySet()) {
             String ssid = e.getKey();
             int lv = e.getValue(), av = avail(ssid);
             Long ban = switchBan.get(ssid);
             if (ssid.equals(cur) || (ban != null && ban > now) || noPass(ssid, now)) continue;
             if (removed) { if (lv < -72) continue; }
-            else if ((av >= 0 && av < 95) || outages(ssid, now - 30 * 60_000) > 0) continue;
-            if (!removed) if (want5 ? lv < -67 : (lv < -70 || (weak && lv < rssi + 10) || (!weak && lv < rssi + 10 && lv < -65))) continue;
+            else if (!quiet(ssid, now)) continue;
+            if (!removed) if (far ? lv < -65 || lv < rssi + FAR_DB : want5 ? lv < -67 : (lv < -70 || (weak && lv < rssi + 10) || (!weak && lv < rssi + 10 && lv < -65))) continue;
             if (best == null || av > bestAvail || (av == bestAvail && lv > bestLv)) { best = ssid; bestLv = lv; bestAvail = av; }
         }
         if (best == null) return;
         WifiConfiguration c = findConf(best);
         String why = want5 ? "на «" + cur + "» 2,4 ГГц, рядом «" + best + "» на 5 ГГц"
                 : removed ? "сеть «" + cur + "» удалили в админке"
+                : far ? "на «" + cur + "» сигнал " + rssi + " dBm, «" + best + "» намного сильнее"
                 : "на «" + cur + "» " + (often ? "обрывов за 30 мин: " + out30 : "слабый сигнал " + rssi + " dBm больше 2 мин");
         if (c != null) switchTo(best, c.networkId, now, why + " — пробую «" + best + "» (сигнал " + bestLv + " dBm"
                 + (bestAvail >= 0 ? ", на связи " + bestAvail + " %" : "") + ")");
@@ -1582,15 +1592,24 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
+    // Сеть, на которую думаем перейти, сейчас спокойна: час без обрывов, а за три часа — не больше одного (вечером роутер
+    // перегружен — не возвращаемся на него каждый час). Если недавно на ней стояли — почти все опросы были удачными
+    private boolean quiet(String ssid, long now) {
+        int av = avail(ssid, 2);
+        return outages(ssid, now - 3_600_000L) == 0 && outages(ssid, now - 3 * 3_600_000L) <= 1 && (av < 0 || av >= 95);
+    }
+
     // Доля удачных опросов за сутки, % (-1 — истории нет)
-    private int avail(String ssid) {
+    private int avail(String ssid) { return avail(ssid, 24); }
+
+    private int avail(String ssid, int hours) {
         JSONObject x = stats().optJSONObject(ssid);
         if (x == null) return -1;
         long hourNow = System.currentTimeMillis() / 3_600_000L, ok = 0, all = 0;
         JSONArray h = x.optJSONArray("h");
         for (int i = 0; h != null && i < h.length(); i++) {
             JSONArray b = h.optJSONArray(i);
-            if (b == null || b.optLong(0) < hourNow - 23) continue;
+            if (b == null || b.optLong(0) <= hourNow - hours) continue;
             ok += b.optInt(1);
             all += b.optInt(1) + b.optInt(2);
         }
