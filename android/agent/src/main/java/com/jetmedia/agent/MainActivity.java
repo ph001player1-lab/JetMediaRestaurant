@@ -815,6 +815,7 @@ public class MainActivity extends Activity {
         boolean moved = cur != prefs.getInt("holdId", -1);
         if (!moved && now - lastHoldAt < HOLD_EVERY_MS) return; // раз в 5 минут — вдруг сети из админки снова включили
         lastHoldAt = now;
+        restoreNets();
         List<WifiConfiguration> saved = wm.getConfiguredNetworks();
         if (saved == null) return;
         java.util.Set<String> off = new java.util.LinkedHashSet<>();
@@ -1025,6 +1026,7 @@ public class MainActivity extends Activity {
             if (step == 0 && outageFails >= 2 && now - outageStart >= STEP1_MS) did = reconnect(down);
             else if (step == 1 && down >= STEP2_MS) did = toggle(down);
             else if (step >= 2 && down >= STEP3_MS * (step - 1)) {
+                restoreNets();
                 did = tryBackup(now);
                 if (did == null && step == 2) netLog(curSsid(), curSsid(), "запасной сети нет: " + pickInfo);
                 if (did == null) did = step % 2 == 0 ? reconnect(down) : toggle(down);
@@ -1328,29 +1330,48 @@ public class MainActivity extends Activity {
         try { return new JSONObject(prefs.getString("wifiIdxMap", "{}")).optInt(ssid, 0); } catch (Exception e) { return 0; }
     }
 
-    // Записать сеть из админки с паролем номер idx. Возвращает id сети или -1
+    // Записать сеть из админки с паролем номер idx. Возвращает id сети или -1. Старую запись никогда не удаляем, пока нет
+    // новой: Android отдаёт нам её копию с другой настройкой MAC-адреса и по такой копии не даёт ни изменить сеть, ни
+    // добавить, а удалить — даёт; раньше сеть так и пропадала (docs/AVIATION.md, разбор 19). Поэтому сначала пишем
+    // с чистого листа — ту же сеть Android обновит на месте; не вышло — по копии; не вышло и так — остаётся старая запись
     private int writeNet(JSONObject n, int idx) {
         WifiManager wm = wifi();
         String ssid = n.optString("ssid"), pass = n.optString(idx == 0 ? "pass" : "pass2");
-        WifiConfiguration c = findConf(ssid);
-        int id;
-        if (c == null) {
-            c = new WifiConfiguration();
-            c.SSID = "\"" + ssid + "\"";
-            setKey(c, pass);
-            id = wm.addNetwork(c);
-        } else {
-            setKey(c, pass);
-            id = wm.updateNetwork(c);
-            if (id == -1 && !ssid.equals(curSsid())) { // чужую запись Android не дал изменить — пересоздаём (мы к ней не подключены)
-                wm.removeNetwork(c.networkId);
-                c.networkId = -1;
-                id = wm.addNetwork(c);
-            }
+        WifiConfiguration old = findConf(ssid), c = new WifiConfiguration();
+        c.SSID = "\"" + ssid + "\"";
+        setKey(c, pass);
+        int id = wm.addNetwork(c);
+        if (id == -1 && old != null) {
+            setKey(old, pass);
+            id = wm.updateNetwork(old);
         }
-        if (id != -1) wm.enableNetwork(id, false);
+        if (id == -1) {
+            if (writeFailed.add(ssid)) netLog(curSsid(), curSsid(), "Android не дал записать сеть «" + ssid + "»" + (old == null ? "" : " — осталась прежняя запись"));
+            return -1;
+        }
+        writeFailed.remove(ssid);
+        // защита сети изменилась (была открытой, стала с паролем) — Android завёл вторую запись, прежняя больше не нужна
+        if (old != null && old.networkId != id && old.networkId != curId()) wm.removeNetwork(old.networkId);
+        wm.enableNetwork(id, false);
         try { prefs.edit().putString("wifiIdxMap", new JSONObject(prefs.getString("wifiIdxMap", "{}")).put(ssid, idx).toString()).apply(); } catch (Exception ignored) { }
         return id;
+    }
+
+    private final java.util.Set<String> writeFailed = new java.util.HashSet<>();
+
+    // Сеть есть в админке, а на планшете её записи нет (пропала, стёрли руками) — записываем снова. Без записи агент
+    // не может на неё перейти, даже если она рядом и сильная. true — что-то записали
+    private boolean restoreNets() {
+        JSONArray nets = adminNets();
+        boolean any = false;
+        for (int i = 0; i < nets.length(); i++) {
+            JSONObject n = nets.optJSONObject(i);
+            String ssid = n == null ? "" : n.optString("ssid");
+            if (ssid.isEmpty() || findConf(ssid) != null || writeNet(n, idxOf(ssid)) == -1) continue;
+            any = true;
+            netLog(curSsid(), curSsid(), "сети «" + ssid + "» не было среди сохранённых — записал заново");
+        }
+        return any;
     }
 
     // Пароль этой сети не подошёл меньше часа назад — пока не пробуем

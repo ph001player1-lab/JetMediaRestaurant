@@ -2,6 +2,8 @@ package sim;
 import java.util.*;
 public class T {
     public static long now = 1_800_000_000_000L; public static boolean screen = true, likeLast;
+    /** macSupported — умеет ли планшет случайный MAC-адрес (наши — нет); noWrites — Android не принимает никакие записи о сетях */
+    public static boolean macSupported, noWrites;
     public static android.net.wifi.WifiManager wm;
     public static org.json.JSONObject probe() {
         org.json.JSONObject p = new org.json.JSONObject(); AP a = wm.cur();
