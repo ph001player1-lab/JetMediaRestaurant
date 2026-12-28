@@ -1,0 +1,20 @@
+// Разбор 10: стол без планшета выглядел рабочим, а стол с двумя планшетами показывал худший
+import { boot, check, finish, sleep } from '../lib.mjs';
+const s = await boot(), day = 864e5;
+const r = await s.rest({ name: 'R', tables: ['1', '2', '3', '4', '5'], staff: [{ name: 'Boss', role: 'manager', pin: '2222' }] }, { OLD1: 'Стол 1', OLD3: 'Стол 3', OLD3B: 'Стол 3', NEW: 'Стол 4', LOW: 'Стол 5' });
+await sleep(300);
+const was = Date.now();
+await s.edit((db) => { db.devices.OLD1.lastSeen = was - 5 * day; db.devices.OLD3.lastSeen = was - 20 * day; db.devices.OLD3B.lastSeen = was - 2 * day; });
+const token = await s.staff(r, '2222'), tab = async () => (await s.admin('GET', `/api/staff/state?token=${token}`)).j.tablets;
+const put = (table) => s.admin('POST', '/api/devices/NEW/assign', { restaurantId: r.id, table });
+await s.poll('NEW'); await s.poll('LOW', { t: { battery: 10 } });
+await put('Стол 2');
+let x = await tab();
+check('планшет перешёл с 4 на 2: у 2 рабочий, у 4 планшета нет', x['Стол 2']?.off === false && !x['Стол 4'], x);
+check('старые планшеты — стол выключен', x['Стол 1']?.off && x['Стол 3']?.off, x);
+check('два старых: время — по тому, что пропал последним', Math.abs(x['Стол 3'].since - (was - 2 * day)) < 1000, x['Стол 3']);
+check('низкий заряд виден', x['Стол 5']?.bat === 10, x['Стол 5']);
+await put('Стол 3');
+x = await tab();
+check('рабочий рядом с двумя старыми — стол рабочий', x['Стол 3']?.off === false && x['Стол 1']?.off, x);
+await finish();

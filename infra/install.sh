@@ -14,6 +14,9 @@
 # Перед каждой заменой рабочей версии — копия базы в /opt/jetmedia-backups (последние 10). После запуска проверяем, что
 # сервер отвечает; не отвечает — сами возвращаем прошлую версию.
 #
+# Авиационный режим: каждую версию GitHub проверяет сам (.github/workflows/checks.yml). Не прошла проверки — ни на тест,
+# ни на рабочую не выкатываем. Возврат прошлой версии (ROLLBACK=1) не блокируется никогда. FORCE=1 — выкатить без проверок.
+#
 # Всё внутри main(): скрипт приходит по каналу (curl | bash), и команды docker, читающие ввод, съедали его хвост.
 set -e
 BRANCH=claude/brave-ride-0arxnd
@@ -27,6 +30,26 @@ WAIT=45                    # сколько секунд ждём, пока но
 prod() { docker compose -p infra -f "$DIR/infra/docker-compose.yml" "$@" </dev/null; }
 testc() { docker compose -p jetmedia-test -f "$TDIR/infra/docker-compose.test.yml" "$@" </dev/null; }
 stop() { echo; echo "ОСТАНОВЛЕНО: $*"; exit 1; }
+
+# Прошла ли версия $1 проверки. Ещё идут — ждём до 5 минут. GitHub не отвечает или проверок у версии нет — предупреждаем и
+# продолжаем: сбой GitHub не должен мешать починить ресторан
+CHECK_STEP=10
+checks() {
+  [ "$FORCE" = 1 ] && return 0
+  local i r none=0 api="${REPO/github.com/api.github.com/repos}/commits/$1/check-runs?check_name=server-checks"
+  for i in $(seq 30); do
+    r=$(curl -fsS -m 10 "$api" 2>/dev/null | tr -d ' \n') || r=
+    case "$r" in
+      '') echo "⚠️ GitHub не отвечает — выкатываем без его проверки."; return 0 ;;
+      *'"conclusion":"success"'*) echo "Проверки пройдены."; return 0 ;;
+      *'"status":"completed"'*) stop "эта версия не прошла проверки, выкатывать её нельзя. На сервере ничего не изменилось. Пришлите снимок этого окна" ;;
+      *'"total_count":0'*) none=$((none + 1)); [ "$none" -ge 4 ] && { echo "⚠️ У этой версии нет результатов проверки — выкатываем без них."; return 0; } ;;
+    esac
+    [ "$i" = 1 ] && echo "Ждём, пока закончатся проверки этой версии (обычно до 2 минут)…"
+    sleep "$CHECK_STEP"
+  done
+  stop "проверки не закончились за 5 минут. На сервере ничего не изменилось. Запустите команду ещё раз чуть позже"
+}
 
 # Код нужной версии в папке (папка — только для запуска, своих правок в ней нет)
 fetch() {
@@ -89,6 +112,7 @@ restart_prod() {
 test_version() {
   [ -d "$DIR/.git" ] || stop "сначала установите рабочую версию (команда без TEST=1)"
   fetch "$TDIR"
+  checks "$(git -C "$TDIR" rev-parse "origin/$BRANCH")"
   checkout "$TDIR" "origin/$BRANCH"
   cp "$DIR/infra/.env" "$TDIR/infra/.env"
   # адрес test.jetmedia.dev → тестовая копия; файл переписываем на месте, Caddy перечитывает его без остановки
@@ -181,9 +205,11 @@ main() {
       WAIT=10 healthy testc api-test "$TDIR" || stop "тестовая версия сейчас не отвечает, на рабочую её не выкатываем. Сначала запустите выкатку на тест"
     fi
     fetch "$DIR"
+    checks "$target"
   else
     fetch "$DIR"
-    target="origin/$BRANCH"
+    target=$(git -C "$DIR" rev-parse "origin/$BRANCH")
+    [ "$first" = 1 ] || checks "$target"
   fi
 
   if [ "$first" = 1 ]; then

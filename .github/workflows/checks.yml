@@ -1,0 +1,33 @@
+# Авиационный режим: каждая версия проверяется на все прошлые ошибки (docs/AVIATION.md). Результат server-checks читает
+# infra/install.sh: не прошла — версия не выкатывается. Имя server-checks не менять
+name: Checks
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: server-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/run.mjs
+  agent:
+    name: agent-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: tests/agent/run.sh

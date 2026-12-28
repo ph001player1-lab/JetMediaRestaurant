@@ -1,0 +1,2 @@
+package android.net.wifi;
+public class WifiInfo { String s = "<unknown ssid>", b; int id = -1, rssi = -127, f; public String getSSID() { return s; } public String getBSSID() { return b; } public int getNetworkId() { return id; } public int getRssi() { return rssi; } public int getFrequency() { return f; } public int getLinkSpeed() { return 100; } public int getIpAddress() { return id == -1 ? 0 : 1; } }

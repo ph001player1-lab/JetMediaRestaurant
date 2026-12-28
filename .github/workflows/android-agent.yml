@@ -2,7 +2,8 @@ name: Android agent
 
 on:
   push:
-    paths: ['android/**', '.github/workflows/android-agent.yml']
+    # только код агента: правка проверок или этого файла не должна выпускать новую версию с тем же кодом
+    paths: ['android/**']
   workflow_dispatch:
 
 permissions:
@@ -17,6 +18,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # Авиационный режим: не прошли проверки — новая версия не собирается, на планшетах остаётся прежняя
+      - run: tests/agent/run.sh
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
