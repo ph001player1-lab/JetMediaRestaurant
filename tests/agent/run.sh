@@ -3,7 +3,7 @@
 # секунды. Падает, если не прошёл хоть один случай, — тогда новая версия агента не собирается.
 #   tests/agent/run.sh                       — код агента из проекта
 #   tests/agent/run.sh <папка с *.java>      — другая версия агента (сравнить)
-#   SHOW=1 tests/agent/run.sh                — при ошибке показать, что агент делал по шагам
+#   SHOW=1 tests/agent/run.sh                — показать каждый случай, а при ошибке — что агент делал по шагам
 # Нужны Java 17+ и android.jar: из $ANDROID_HOME или путь в $ANDROID_JAR
 set -eo pipefail
 D=$(cd "$(dirname "$0")" && pwd)
@@ -37,6 +37,6 @@ done
 i=0
 for t in Network PasswordChange RandomFaults Extender; do
   rc=0; wait "${pids[$i]}" || rc=$?; i=$((i + 1))
-  if [ $rc = 0 ]; then echo "✓ $t — $(tail -1 "$W/$t.txt")"; else echo "✗ $t"; fail=1; grep -v '^✓\|^Picked' "$W/$t.txt" | awk '/^—/{h=$0; next} {if (h) print "    " h; h=""; print "    " $0}'; fi
+  if [ $rc = 0 ]; then echo "✓ $t — $(tail -1 "$W/$t.txt")"; [ -z "$SHOW" ] || sed 's/^/    /' "$W/$t.txt"; else echo "✗ $t"; fail=1; grep -v '^✓\|^Picked' "$W/$t.txt" | awk '/^—/{h=$0; next} {if (h) print "    " h; h=""; print "    " $0}'; fi
 done
 if [ $fail = 0 ]; then echo "ВСЁ ПРОШЛО"; else echo "НЕ ПРОШЛИ — что они защищают, см. docs/AVIATION.md"; exit 1; fi
