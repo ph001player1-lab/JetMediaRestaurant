@@ -294,12 +294,7 @@ public class MainActivity extends Activity {
                     new Thread(() -> sayBye("screen", level)).start();
                 } else {
                     Watchdog.beat(MainActivity.this); // проснулись и отвечаем — сторож не примет сон за зависание
-                    io.execute(() -> {
-                        long now = System.currentTimeMillis();
-                        lastServerOk = now; everOk = false; outageStart = 0; outageFails = 0; step = 0;
-                        if (trialId != -1) { trialStart = now; trialUntil = now + TRIAL_MS; } // пока спали, проверка сети стояла — начинаем её время заново
-                        if (mainTrialBack != -1) mainTrialUntil = now + MAIN_TRIAL_MS;
-                    });
+                    io.execute(MainActivity.this::woke);
                     for (long d : new long[] { 500, 4000, 9000 }) handler.postDelayed(() -> io.execute(MainActivity.this::pollServer), d);
                 }
             }
@@ -322,6 +317,14 @@ public class MainActivity extends Activity {
                 if (i.getIntExtra(WifiManager.EXTRA_SUPPLICANT_ERROR, 0) == WifiManager.ERROR_AUTHENTICATING) wrongPassAt = System.currentTimeMillis();
             }
         }, new IntentFilter(WifiManager.SUPPLICANT_STATE_CHANGED_ACTION));
+    }
+
+    // Проснулись: сон — не обрыв. Проверка другой сети, пока спали, стояла — начинаем её время заново
+    private void woke() {
+        long now = System.currentTimeMillis();
+        lastServerOk = now; everOk = false; outageStart = 0; outageFails = 0; step = 0;
+        if (trialId != -1) { trialStart = now; trialUntil = now + TRIAL_MS; }
+        if (mainTrialBack != -1) { mainTrialUntil = now + MAIN_TRIAL_MS; lastSwitchAt = now; }
     }
 
     private void listen(BroadcastReceiver r, IntentFilter f) {
@@ -633,7 +636,7 @@ public class MainActivity extends Activity {
     // за минуту — назад на запасную. Сеть, добавленную людьми, не удаляем никогда; каждое действие — в журнал.
     // шаг 1 — через 8 с после первого неудачного опроса (и второй неудачный), шаг 2 — минута без связи
     private static final long STEP1_MS = 8_000, STEP2_MS = 60_000, STEP3_MS = 180_000, STEP_GAP_MS = 30_000;
-    private static final long TRIAL_MS = 40_000, MAIN_TRIAL_MS = 60_000, BACKUP_STAY_MS = 25 * 60_000, BAN_MS = 60 * 60_000;
+    private static final long TRIAL_MS = 40_000, MAIN_TRIAL_MS = 60_000, JOIN_MS = 35_000, BACKUP_STAY_MS = 25 * 60_000, BAN_MS = 60 * 60_000;
     private static final long HELP_AFTER_MS = 90_000, HELP_SCAN_MS = 30_000, HELP_TRIAL_MS = 60_000, HELP_STAY_MS = 5 * 60_000, HELP_BAN_MS = 2 * 60_000;
     private static final long WEAK_OK_MS = 5 * 60_000; // столько без связи — пробуем и очень слабые сети
     private long lastHelpScan;
@@ -838,8 +841,23 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Снова пустить Android ко всем сохранённым сетям (обрыв связи, перезапуск агента)
+    // Перейти на сеть и не дать Android уйти с неё, пока идёт проверка (до минуты). enableNetwork(id, true) остальные сети
+    // не отключает, хотя и обещает: не подключился с первого раза — Android сразу идёт на другую, а подключился —
+    // может вернуться на прежнюю, если она сильнее (docs/AVIATION.md, разбор 20). Поэтому отключаем их сами, и до запроса:
+    // отключить сеть, с которой уходим, после него — оборвать и новое подключение. Проверка кончилась — release()
+    private void connectOnly(int id) {
+        WifiManager wm = wifi();
+        List<WifiConfiguration> saved = wm.getConfiguredNetworks();
+        if (saved != null) for (WifiConfiguration w : saved) if (w.networkId != id) wm.disableNetwork(w.networkId);
+        onlyOne = true;
+        wm.enableNetwork(id, true);
+    }
+
+    private boolean onlyOne; // остальные сети отключены на время проверки
+
+    // Снова пустить Android ко всем сохранённым сетям (обрыв связи, перезапуск агента, конец проверки другой сети)
     private void release() {
+        onlyOne = false;
         WifiManager wm = wifi();
         List<WifiConfiguration> saved = wm.getConfiguredNetworks();
         if (saved != null) for (WifiConfiguration w : saved) wm.enableNetwork(w.networkId, false);
@@ -928,12 +946,14 @@ public class MainActivity extends Activity {
                 }
                 // на раздаче с телефона опрашиваем чаще: забрать новый пароль и быстрее освободить место следующему планшету
                 fastPoll = backupId != -1 && curId() == backupId && isHelp(curSsid());
+                if (onlyOne && trialId == -1 && mainTrialBack == -1) release(); // проверка кончилась; лишние тут же выключит hold
                 steer(now);
                 hold(now);
                 return;
             }
 
             if (!screenOn()) { // планшет спит — сеть и не должна работать
+                if (onlyOne) release(); // проверять некому — пусть Android сам выбирает сеть
                 outageStart = 0;
                 outageFails = 0;
                 step = 0;
@@ -997,16 +1017,19 @@ public class MainActivity extends Activity {
                 return;
             }
             if (mainTrialBack != -1) {
-                if (now < mainTrialUntil) return;
+                // за 35 с так и не подключился (это две попытки) — не ждём минуту: на прежней сети связь была
+                boolean joined = curSsid().equals(switchTarget);
+                if (now < mainTrialUntil && (joined || now - lastSwitchAt < JOIN_MS)) return;
+                String fail = "«" + switchTarget + "» " + (joined ? "не дала связи за минуту" : "не пустила за " + (now - lastSwitchAt) / 1000 + " с");
                 if (isOurs(mainTrialBack)) {
                     backupId = mainTrialBack;
                     backupSince = now;
-                    netLog(curSsid(), "", "«" + switchTarget + "» не дала связи за минуту — вернулся на запасную" + nextTry(switchTarget, now));
+                    netLog(curSsid(), "", fail + " — вернулся на запасную" + nextTry(switchTarget, now));
                 } else {
-                    netLog(curSsid(), "", "«" + switchTarget + "» не дала связи за минуту — вернулся обратно, " + banText(banSwitch(switchTarget, now)) + " её не пробую");
+                    netLog(curSsid(), "", fail + " — вернулся обратно, " + banText(banSwitch(switchTarget, now)) + " её не пробую");
                     if (!curSsid().equals(switchTarget)) rewrite(switchTarget);
                 }
-                wm.enableNetwork(mainTrialBack, true);
+                connectOnly(mainTrialBack);
                 mainTrialBack = -1;
                 lastStepAt = now;
                 return;
@@ -1160,7 +1183,7 @@ public class MainActivity extends Activity {
         java.util.Set<String> added = names("openAdded");
         added.add(best.SSID);
         keep("openAdded", added);
-        wm.enableNetwork(id, true);
+        connectOnly(id);
         trialId = id;
         trialSsid = best.SSID;
         trialOurs = true;
@@ -1203,7 +1226,7 @@ public class MainActivity extends Activity {
             added.add(c.ssid);
             keep("openAdded", added);
         }
-        wm.enableNetwork(c.id, true);
+        connectOnly(c.id);
         trialId = c.id;
         trialSsid = c.ssid;
         trialOurs = open || c.ours;
@@ -1391,7 +1414,7 @@ public class MainActivity extends Activity {
     // Ещё одна попытка с той же сетью (после записи пароля заново)
     private boolean again(int id, long now, String why) {
         if (id == -1) return false;
-        wifi().enableNetwork(id, true);
+        connectOnly(id);
         trialId = id;
         trialStart = now;
         trialUntil = now + TRIAL_MS;
@@ -1479,7 +1502,7 @@ public class MainActivity extends Activity {
         lastSwitchAt = now;
         switchTarget = ssid;
         netLog(curSsid(), ssid, why);
-        wifi().enableNetwork(id, true);
+        connectOnly(id);
     }
 
     // Раз в минуту, пока связь есть: держимся основной; без основной — переходим, только если другая сеть явно лучше:
