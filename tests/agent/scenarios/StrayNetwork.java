@@ -146,6 +146,19 @@ public class StrayNetwork extends Network {
         t = online(10);
         check("телефон помнит как свою сеть, чужую — нет", n == 0 && t >= 0 && t <= 0.6 && wm.ssid().equals("PHONE"), n + " с на чужой, " + t + " мин, " + wm.ssid());
 
+        begin("11. Android не отдал список сетей, потом сеть удалили", false);
+        ap("PHONE", "87654321", -50, 2437);
+        wm.enableNetwork(hand("PHONE", "87654321"), true);
+        run(2);
+        T.noList = true;
+        call("nowKnown", new Class<?>[] { String.class }, "MAIN");
+        T.noList = false;
+        check("список не пришёл — свои сети не забыты", prefs.getString("okNets", "").contains("PHONE"), prefs.getString("okNets", ""));
+        wm.lose("PHONE");
+        set("lastKnown", "");
+        call("nowKnown", new Class<?>[] { String.class }, "MAIN");
+        check("удалённую сеть больше не помнит", !prefs.getString("okNets", "").contains("PHONE"), prefs.getString("okNets", ""));
+
         System.out.println(bad == 0 ? "ВСЁ ПРОШЛО" : "не прошло: " + bad);
         System.exit(bad == 0 ? 0 : 1);
     }

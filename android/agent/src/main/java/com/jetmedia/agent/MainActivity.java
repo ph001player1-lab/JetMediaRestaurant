@@ -865,8 +865,11 @@ public class MainActivity extends Activity {
         if (ssid.isEmpty() || ssid.equals(lastKnown)) return;
         java.util.Set<String> ok = names("okNets"), left = new java.util.LinkedHashSet<>();
         List<WifiConfiguration> saved = wifi().getConfiguredNetworks();
-        if (saved != null) for (WifiConfiguration w : saved) if (ok.contains(nameOf(w))) left.add(nameOf(w)); // забытые сети не копим
-        else left.addAll(ok); // Android не дал список — ничего не забываем
+        if (saved == null) {
+            left.addAll(ok); // Android не дал список — ничего не забываем
+        } else {
+            for (WifiConfiguration w : saved) if (ok.contains(nameOf(w))) left.add(nameOf(w)); // забытые сети не копим
+        }
         left.add(ssid);
         if (!left.equals(ok)) keep("okNets", left);
         lastKnown = ssid;
@@ -874,7 +877,7 @@ public class MainActivity extends Activity {
 
     private String lastKnown = "";
 
-    // До 0.1.27 свои сети не запоминали — один раз берём из статистики те, через которые сервер отвечал
+    // До 0.1.28 свои сети не запоминали — один раз берём из статистики те, через которые сервер отвечал
     private void migrateKnown() {
         if (prefs.contains("okNets")) return;
         java.util.Set<String> ok = new java.util.LinkedHashSet<>();

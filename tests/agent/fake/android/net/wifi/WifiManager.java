@@ -49,7 +49,7 @@ public class WifiManager {
     public void renumber() { cur = null; Collections.reverse(saved); for (Net n : saved) n.id = next++; }
     public boolean isWifiEnabled() { return enabled; } public boolean setWifiEnabled(boolean b) { enabled = b; if (!b) cur = want = null; joinAt = T.now + 3000; return true; }
     public WifiInfo getConnectionInfo() { WifiInfo i = new WifiInfo(); T.AP a = cur(); if (a != null) { i.s = "\"" + cur.ssid + "\""; i.id = cur.id; i.rssi = a.level; i.f = a.freq; i.b = "aa:bb:cc:dd:ee:" + (a.freq < 3000 ? "01" : "02"); } return i; }
-    public List<WifiConfiguration> getConfiguredNetworks() { List<WifiConfiguration> l = new ArrayList<>(); for (Net n : saved) { WifiConfiguration c = new WifiConfiguration(); c.networkId = n.id; c.SSID = "\"" + n.ssid + "\""; c.allowedKeyManagement = (BitSet) n.km.clone(); c.macRandomizationSetting = T.macSupported ? n.mac : 0; l.add(c); } return l; }
+    public List<WifiConfiguration> getConfiguredNetworks() { if (T.noList) return null; List<WifiConfiguration> l = new ArrayList<>(); for (Net n : saved) { WifiConfiguration c = new WifiConfiguration(); c.networkId = n.id; c.SSID = "\"" + n.ssid + "\""; c.allowedKeyManagement = (BitSet) n.km.clone(); c.macRandomizationSetting = T.macSupported ? n.mac : 0; l.add(c); } return l; }
     static String pw(WifiConfiguration c) { return c.preSharedKey == null ? "" : c.preSharedKey.replace("\"", ""); }
     /** Как Android 11 (WifiConfigManager.addOrUpdateNetworkInternal): запись ищем по номеру, потом по названию и защите. Настройка MAC-адреса
      *  отличается от записанной (у новой — от обычной) — отказ. На планшете без случайного MAC getConfiguredNetworks отдаёт её другой, поэтому

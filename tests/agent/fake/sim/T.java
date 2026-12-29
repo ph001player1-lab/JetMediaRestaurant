@@ -3,7 +3,7 @@ import java.util.*;
 public class T {
     public static long now = 1_800_000_000_000L; public static boolean screen = true, likeLast;
     /** macSupported — умеет ли планшет случайный MAC-адрес (наши — нет); noWrites — Android не принимает никакие записи о сетях */
-    public static boolean macSupported, noWrites;
+    public static boolean macSupported, noWrites, noList; /* noList — Android не отдаёт список сетей (Wi-Fi включается) */
     /** через сколько Android проверяет, нет ли рядом включённой сети сильнее (в журналах планшетов — 20 и 60 с) */
     public static long pickMs = 20_000;
     public static android.net.wifi.WifiManager wm;
