@@ -666,7 +666,7 @@ function deviceRow(d, i) {
         ${crashesBox(d)}
         ${scanBox(d)}
         ${d.netlog?.length ? `<details class="dlog" data-k="net-${esc(d.id)}" ${openLogs.has('net-' + d.id) ? 'open' : ''}><summary class="hint">📶 Журнал сети: ${new Date(d.netlog[0].at).toLocaleString()} · ${esc(d.netlog[0].why.slice(0, 40))}…</summary>
-          ${d.netlog.map((n) => `<div>${new Date(n.at).toLocaleString()} — ${esc(n.from || '?')} → ${esc(n.to || '?')}: ${esc(n.why)}</div>`).join('')}</details>` : ''}
+          ${d.netlog.map((n) => `<div>${new Date(n.at).toLocaleString()} — ${n.from || n.to ? `${esc(n.from || 'без сети')} → ${esc(n.to || '…')}: ` : ''}${esc(n.why)}</div>`).join('')}</details>` : ''}
 </td>
       <td${t.battery <= 15 && !t.charging ? ' class="offline" title="Садится аккумулятор и планшет не заряжается — проверьте зарядку"' : ''}>${t.battery <= 15 && !t.charging ? '🪫 ' : ''}${t.battery ?? '—'}%${t.charging ? ' ⚡' : ''}${t.freeMb >= 0 ? `<br><small class="${t.freeMb < 300 ? 'offline' : 'hint'}" title="Свободная память планшета">💾 ${t.freeMb >= 1024 ? (t.freeMb / 1024).toFixed(1) + ' ГБ' : t.freeMb + ' МБ'}</small>` : ''}</td>
       <td>${esc(t.version)}${updLine(d, i)}</td>

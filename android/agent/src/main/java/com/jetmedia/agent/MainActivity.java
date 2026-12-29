@@ -560,13 +560,7 @@ public class MainActivity extends Activity {
                     // какой PIN сервисного меню у планшета (первые 8 знаков отпечатка) — портал показывает, кто уже получил новый
                     .put("pin", prefs.getString("pinHash", "").length() >= 8 ? prefs.getString("pinHash", "").substring(0, 8) : "");
             String events = prefs.getString("events", "[]");
-            // смена сети, которую сделал сам Android (не агент), — тоже в журнал
-            String ssidNow = t.optString("wifi", "");
-            String ssidWas = prefs.getString("lastSsid", "");
-            if (!ssidNow.isEmpty() && !ssidNow.equals(ssidWas)) {
-                if (!ssidWas.isEmpty()) netLog(ssidWas, ssidNow, "переключился сам Android");
-                prefs.edit().putString("lastSsid", ssidNow).apply();
-            }
+            noteSsid(t.optString("wifi", ""));
             String netlog = prefs.getString("netlog", "[]");
             JSONObject body = new JSONObject().put("id", deviceId()).put("key", prefs.getString("enroll", ""))
                     .put("telemetry", t).put("events", new JSONArray(events)).put("netlog", new JSONArray(netlog));
@@ -848,7 +842,10 @@ public class MainActivity extends Activity {
     private void connectOnly(int id) {
         WifiManager wm = wifi();
         List<WifiConfiguration> saved = wm.getConfiguredNetworks();
-        if (saved != null) for (WifiConfiguration w : saved) if (w.networkId != id) wm.disableNetwork(w.networkId);
+        goingTo = "";
+        if (saved != null) for (WifiConfiguration w : saved) {
+            if (w.networkId != id) wm.disableNetwork(w.networkId); else goingTo = nameOf(w);
+        }
         onlyOne = true;
         wm.enableNetwork(id, true);
     }
@@ -958,6 +955,7 @@ public class MainActivity extends Activity {
                     if (!on && now < mainTrialUntil) return; // Android ещё переключается — ждём до конца минуты
                     boolean wasBackup = isOurs(mainTrialBack);
                     mainTrialBack = -1;
+                    if (!on) goingTo = "";
                     if (on) {
                         if (wasBackup) { backupId = -1; dropBackups(); }
                         netLog(curSsid(), curSsid(), "«" + switchTarget + "»: сервер отвечает — остаюсь" + (wasBackup ? ", запасные убрал" : ""));
@@ -1032,7 +1030,7 @@ public class MainActivity extends Activity {
                         if (authFail == null || !trialSsid.equals(authFail.optString("ssid"))) {
                             try { authFail = new JSONObject().put("ssid", trialSsid).put("at", now).put("level", trialLevel).put("sure", sure); } catch (Exception ignored) { }
                         }
-                        netLog(trialSsid, "", "сеть «" + trialSsid + "» видна (" + trialLevel + " dBm), но не пускает — "
+                        netLog("", "", "сеть «" + trialSsid + "» видна (" + trialLevel + " dBm), но не пускает — "
                                 + (sure ? "пароль не принят, похоже, его сменили" : "проверьте пароль и роутер") + "; снова попробую через час");
                     }
                 }
@@ -1045,7 +1043,8 @@ public class MainActivity extends Activity {
                     added.remove(trialSsid);
                     keep("openAdded", added);
                 }
-                netLog(trialSsid, "", (help ? "служебная" : "запасная") + " сеть (сигнал " + trialLevel + " dBm): " + why
+                goingTo = "";
+                netLog(noJoin ? "" : trialSsid, "", (help ? "служебная" : "запасная") + " сеть «" + trialSsid + "» (сигнал " + trialLevel + " dBm): " + why
                         + (help && noJoin ? (wrongPassAt >= trialStart ? ", пароль раздачи не подошёл" : ", возможно, телефон занят другими планшетами") : "")
                         + " — ушёл, " + banText(rest) + " её не пробую");
                 if (!trialOurs && !isKnown(trialSsid)) wm.disableNetwork(trialId); // чужая не помогла — не оставаться на ней до утра
@@ -1457,7 +1456,7 @@ public class MainActivity extends Activity {
         trialId = id;
         trialStart = now;
         trialUntil = now + TRIAL_MS;
-        netLog(trialSsid, trialSsid, why);
+        netLog("", trialSsid, why);
         return true;
     }
 
@@ -1784,14 +1783,24 @@ public class MainActivity extends Activity {
     }
 
     // Журнал смен сети: уходит на сервер с ближайшим опросом, портал показывает его у устройства
+    private String goingTo = ""; // куда агент сам переводит планшет
+
+    // Смена сети, которую сделал сам Android (не агент), — тоже в журнал. lastSsid — где планшет был на самом деле:
+    // сеть, которую только пробовали, сюда не попадает (docs/AVIATION.md, разбор 23)
+    private void noteSsid(String ssidNow) {
+        String ssidWas = prefs.getString("lastSsid", "");
+        if (ssidNow.isEmpty() || ssidNow.equals(ssidWas)) return;
+        if (!ssidWas.isEmpty() && !ssidNow.equals(goingTo)) netLog(ssidWas, ssidNow, "переключился сам Android");
+        goingTo = "";
+        prefs.edit().putString("lastSsid", ssidNow).apply();
+    }
+
     private void netLog(String from, String to, String why) {
         try {
             JSONArray log = new JSONArray(prefs.getString("netlog", "[]"));
             log.put(new JSONObject().put("at", System.currentTimeMillis()).put("from", from).put("to", to).put("why", why));
             while (log.length() > 20) log.remove(0);
-            SharedPreferences.Editor e = prefs.edit().putString("netlog", log.toString());
-            if (!to.isEmpty()) e.putString("lastSsid", to); // свою смену не записываем второй раз как «Android сам»
-            e.apply();
+            prefs.edit().putString("netlog", log.toString()).apply();
         } catch (Exception ignored) {
             // журнал не важнее связи
         }

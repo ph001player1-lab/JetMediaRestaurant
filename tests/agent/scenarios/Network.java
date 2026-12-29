@@ -28,9 +28,10 @@ public class Network {
             if (T.now < nextPoll) continue;
             T.AP c = wm.cur(); boolean net = c != null && c.gw && c.net && c.path, ok = net && !http500; if (!ok) T.now += 2000; last = ok; if (ok) okAt = T.now;
             if (ok && onOk != null) onOk.run();
+            call("noteSsid", new Class<?>[] { String.class }, c == null ? "" : wm.ssid());
             call("network", new Class<?>[] { boolean.class, boolean.class, String.class }, ok, net, ok ? "" : net ? "HTTP 500" : "нет пути до сервера");
             Object af = get("authFail"); String at = af == null ? "" : ((JSONObject) af).optString("ssid") + ((JSONObject) af).optLong("at"); if (!at.isEmpty() && !at.equals(lastAuth)) alarms++; lastAuth = at;
-            JSONArray nl = new JSONArray(prefs.getString("netlog", "[]")); for (int i = 0; i < nl.length(); i++) log.add(String.format("%6.1f  %s", (T.now - t0) / 60000.0, nl.getJSONObject(i).getString("why"))); prefs.edit().remove("netlog").apply();
+            JSONArray nl = new JSONArray(prefs.getString("netlog", "[]")); for (int i = 0; i < nl.length(); i++) log.add(String.format("%6.1f  %s", (T.now - t0) / 60000.0, nl.getJSONObject(i).getString("why") + (nl.getJSONObject(i).getString("why").contains("сам Android") && !nl.getJSONObject(i).getString("from").equals(nl.getJSONObject(i).getString("to")) ? ": " + nl.getJSONObject(i).getString("from") + " → " + nl.getJSONObject(i).getString("to") : ""))); prefs.edit().remove("netlog").apply();
             nextPoll = T.now + ((Boolean) get("fastPoll") ? 5000 : 15000); } }
     static Runnable onOk; static long t0; static int bad; static boolean show;
     static void check(String what, boolean ok, Object info) { System.out.println((ok ? "✓ " : "✗ ") + what + (info == null ? "" : "  [" + info + "]")); if (!ok) { bad++; if (show) for (String s : log) System.out.println("      " + s); } }

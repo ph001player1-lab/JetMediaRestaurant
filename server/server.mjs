@@ -1137,7 +1137,7 @@ function devicePoll(b, q, req) {
   for (const n of (Array.isArray(b.netlog) ? b.netlog : []).slice(-20)) {
     const at = Number(n.at) || Date.now();
     if ((d.netlog || []).some((x) => x.at === at)) continue;
-    d.netlog = [{ at, from: String(n.from || '').slice(0, 64), to: String(n.to || '').slice(0, 64), why: String(n.why || '').slice(0, 160) },
+    d.netlog = [{ at, from: String(n.from || '').slice(0, 64), to: String(n.to || '').slice(0, 64), why: String(n.why || '').slice(0, 220) },
       ...(d.netlog || [])].sort((x, y) => y.at - x.at).slice(0, 30);
   }
   // Wi-Fi глазами планшета (агент 0.1.17+): ушёл на чужую открытую сеть, вернулся, сеть ресторана «не пускает»
@@ -1183,8 +1183,7 @@ const fmtSec = (ms) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} с`
 const cut = (v, n = 160) => String(v ?? '').slice(0, n);
 function wifiText(w) {
   if (!w || typeof w !== 'object' || !Object.keys(w).length) return '';
-  if (w.on === false) return 'Wi-Fi был выключен';
-  if (!w.connected) return 'Wi-Fi не подключён ни к одной сети';
+  if (!w.connected) return ''; // без Wi-Fi — об этом уже сказано в причине
   const rssi = Number(w.rssi);
   const q = rssi >= -60 ? 'хороший' : rssi >= -70 ? 'средний' : rssi >= -80 ? 'слабый' : 'очень слабый';
   const parts = [`«${cut(w.ssid, 64)}»`];
@@ -1196,11 +1195,13 @@ function wifiText(w) {
   return 'Wi-Fi: ' + parts.join(', ');
 }
 // Где рвётся (агент 0.1.19+ в начале обрыва проверяет роутер и интернет): точка Wi-Fi, интернет ресторана или путь до сервера
-const WHERE = { ap: 'точка Wi-Fi', isp: 'интернет ресторана', path: 'путь до сервера', portal: 'страница входа сети' };
-function probeOf(pr) {
+const WHERE = { wifi: 'планшет без Wi-Fi', ap: 'точка Wi-Fi', isp: 'интернет ресторана', path: 'путь до сервера', portal: 'страница входа сети' };
+// wifi — что было с Wi-Fi в начале обрыва: без него «роутер отвечает» и «пропал интернет» — выдумка (docs/AVIATION.md, разбор 23)
+function probeOf(pr, wifi) {
   if (!pr || typeof pr !== 'object') return null;
   const gw = pr.gw === true ? true : pr.gw === false ? false : null, net = pr.net === true ? true : pr.net === 'portal' ? 'portal' : pr.net === false ? false : null;
-  const where = gw === false ? 'ap' : net === 'portal' ? 'portal' : net === false ? 'isp' : net === true ? 'path' : null;
+  const where = wifi?.connected === false ? 'wifi' : gw === false || (gw === null && wifi?.ip === false) ? 'ap' : net === 'portal' ? 'portal'
+    : net === true ? 'path' : net === false && gw ? 'isp' : null;
   return { gw, net, where };
 }
 const PROBE_TEXT = {
@@ -1209,20 +1210,30 @@ const PROBE_TEXT = {
   path: 'Где: роутер и интернет в порядке — не отвечал только путь до нашего сервера',
   portal: 'Где: сеть требует входа (страница входа)',
 };
+function outageWhy({ err, wifi, probe, steps }) {
+  const none = wifi?.connected === false;
+  return [`Причина: ${none ? (wifi.on === false ? 'на планшете был выключен Wi-Fi' : 'планшет не был подключён к Wi-Fi') : err || 'неизвестна'}`,
+    none ? '' : PROBE_TEXT[probe?.where], none ? '' : wifiText(wifi),
+    steps ? `Что делал планшет: ${steps}. Потом связь вернулась` : 'Связь вернулась сама'].filter(Boolean).join('\n');
+}
+// Обрывы, записанные до разбора 23: место и причину считаем заново по тем же данным
+for (const d of Object.values(db.devices)) for (const o of d.outages || []) {
+  if (!o?.probe || !o.wifi) continue;
+  const p = probeOf(o.probe, o.wifi);
+  if (p.where !== o.probe.where) { o.probe = p; o.why = outageWhy(o); }
+}
 function outageRecord(d, o) {
   const now = Date.now();
   const dur = Math.min(7 * 864e5, Math.max(0, Number(o.dur) || 0));
   const key = Number(o.start) || now - dur;
   const w = o.wifi && typeof o.wifi === 'object' ? o.wifi : {};
   const wifi = {
-    on: w.on !== false, connected: !!w.connected, ssid: cut(w.ssid, 64), bssid: cut(w.bssid, 17),
+    on: w.on !== false, connected: typeof w.connected === 'boolean' ? w.connected : null, ssid: cut(w.ssid, 64), bssid: cut(w.bssid, 17),
     rssi: Number(w.rssi) || null, freq: Number(w.freq) || null, link: Number(w.link) || null, ip: w.connected ? w.ip !== false : null, internet: w.internet !== false,
   };
   const steps = cut(o.steps, 400);
-  const fix = steps ? steps.split('; ').pop().replace(/ на .*$/, '') : '';
-  const probe = probeOf(o.probe);
-  const why = [`Причина: ${cut(o.err) || 'неизвестна'}`, probe?.where ? PROBE_TEXT[probe.where] : '', wifiText(wifi),
-    steps ? `Что делал планшет: ${steps}. Помогло: ${fix}` : 'Связь вернулась сама'].filter(Boolean).join('\n');
+  const probe = probeOf(o.probe, wifi);
+  const why = outageWhy({ err: cut(o.err), wifi, probe, steps });
   const rec = { key, start: now - dur, end: now, dur, fails: Math.min(9999, Number(o.fails) || 0), err: cut(o.err), lastErr: cut(o.lastErr), wifi, steps, why,
     ...(probe ? { probe } : {}) };
   const list = (d.outages || []).filter((x) => x.key !== key);

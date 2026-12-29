@@ -77,7 +77,7 @@ export async function boot({ mocks = {} } = {}) {
     edit: async (fn) => { await stop(); const d = s.db(); fn(d); fs.writeFileSync(file('db.json'), JSON.stringify(d)); await start(); await s.login(); },
     telegram: () => lines('telegram.log'), hits: () => lines('hits.log'), log: () => log,
     mocks: (m) => fs.writeFileSync(file('mocks.json'), JSON.stringify(m)),
-    poll: (id, o = {}) => (o.as || admin)('POST', '/api/device/poll', { id, ...(o.key === null ? {} : { key: o.key || 'testkey' }), telemetry: { battery: 80, screen: true, version: '0.1.24', ...o.t } }, o.ip ? { 'x-forwarded-for': o.ip } : {}),
+    poll: (id, o = {}) => (o.as || admin)('POST', '/api/device/poll', { id, ...(o.key === null ? {} : { key: o.key || 'testkey' }), telemetry: { battery: 80, screen: true, version: '0.1.24', ...o.t }, ...o.body }, o.ip ? { 'x-forwarded-for': o.ip } : {}),
     // ресторан с планшетами на столах: tablets = { SN1: '1' }
     rest: async (body, tablets = {}) => {
       const r = (await admin('POST', '/api/restaurants', { langs: ['ru'], hours: { mode: 'none' }, menu: [], staff: [], ...body })).j;
