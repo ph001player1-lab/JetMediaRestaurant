@@ -17,7 +17,7 @@ public class Network {
     static void set(String n, Object v) { try { Field f = f(n); if (f != null) f.set(a, v); } catch (Exception e) { throw new RuntimeException(e); } }
     static boolean call(String n, Class<?>[] t, Object... v) { try { Method m = MainActivity.class.getDeclaredMethod(n, t); m.setAccessible(true); m.invoke(a, v); return true; } catch (NoSuchMethodException e) { return false; } catch (Exception e) { throw new RuntimeException(e); } }
     static void boot() { a = new MainActivity(); set("prefs", prefs); set("dpm", new android.app.admin.DevicePolicyManager()); set("lastServerOk", T.now);
-        call("migrateOpen", new Class<?>[0]); if (!call("release", new Class<?>[0])) call("release", new Class<?>[] { String.class }, (Object) null); nextPoll = T.now + 3000; }
+        call("migrateOpen", new Class<?>[0]); call("migrateKnown", new Class<?>[0]); if (!call("release", new Class<?>[0])) call("release", new Class<?>[] { String.class }, (Object) null); nextPoll = T.now + 3000; }
     static void fresh() { T.screen = true; T.wm = wm = new WifiManager(); prefs = new Prefs(); log.clear(); alarms = 0; lastAuth = ""; http500 = false; offline = 0; boot(); }
     static T.AP ap(String s, String p, int l, int fr) { T.AP x = new T.AP(s, p, l, fr); wm.air.add(x); return x; }
     /** Сервер прислал новый список сетей (как в pollServer) */

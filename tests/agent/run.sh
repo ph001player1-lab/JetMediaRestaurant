@@ -31,11 +31,11 @@ build -cp "$JSON:$W/sim:$JAR" -d "$W/agent" "$W"/src/*.java
 build -cp "$W/stubs:$W/agent:$JSON:$JAR" -d "$W/run" "$D"/scenarios/*.java
 
 fail=0; pids=()
-for t in Network PasswordChange RandomFaults Extender SavedNetworks TrialSwitch; do
+for t in Network PasswordChange RandomFaults Extender SavedNetworks TrialSwitch StrayNetwork; do
   timeout 120 java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp "$W/run:$W/stubs:$W/agent:$JSON:$JAR" "$t" ${SHOW:+show} > "$W/$t.txt" 2>&1 & pids+=($!)
 done
 i=0
-for t in Network PasswordChange RandomFaults Extender SavedNetworks TrialSwitch; do
+for t in Network PasswordChange RandomFaults Extender SavedNetworks TrialSwitch StrayNetwork; do
   rc=0; wait "${pids[$i]}" || rc=$?; i=$((i + 1))
   if [ $rc = 0 ]; then echo "✓ $t — $(tail -1 "$W/$t.txt")"; [ -z "$SHOW" ] || sed 's/^/    /' "$W/$t.txt"; else echo "✗ $t"; fail=1; grep -v '^✓\|^Picked' "$W/$t.txt" | awk '/^—/{h=$0; next} {if (h) print "    " h; h=""; print "    " $0}'; fi
 done

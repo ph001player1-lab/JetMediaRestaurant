@@ -15,11 +15,13 @@ public class WifiManager {
     //  · «подключись к этой сети и отключи остальные» остальные НЕ отключает: только просит подключиться и запоминает выбор;
     //  · не вышло — Android сразу идёт на следующую включённую сеть, а к этой вернётся при следующем поиске;
     //  · подключился, а рядом включена сеть намного сильнее — через некоторое время уйдёт на неё сам;
+    //  · на сети нет интернета — ищет другую и к этой 10 минут сам не возвращается (WifiNetworkSelector, DISABLED_NO_INTERNET_TEMPORARY);
     //  · отключить сеть, с которой как раз уходим, — оборвать и новую попытку; пароль ни разу не подошёл — сеть выключается совсем
     static final long RETRY_MS = 10_000; static final int STRONGER = 10;
-    Net want, from; long fromUntil, pickAt;
+    Net want, from; long fromUntil, pickAt; final Map<Net, Long> noNet = new HashMap<>();
+    boolean may(Net n) { Long t = noNet.get(n); return n.on && (t == null || T.now >= t); }
     Net best(Net except) { Net b = null;
-        for (Net n : new ArrayList<>(saved)) { if (n == except || !n.on || !joins(n)) continue;
+        for (Net n : new ArrayList<>(saved)) { if (n == except || !may(n) || !joins(n)) continue;
             if (b == null || (T.likeLast && n.ssid.equals(last)) || (!(T.likeLast && b.ssid.equals(last)) && ap(n.ssid).level > ap(b.ssid).level)) b = n; }
         return b; }
     boolean connect(Net n) { T.AP a = ap(n.ssid); if (a.failNext > 0) { a.failNext--; return false; }
@@ -31,9 +33,9 @@ public class WifiManager {
         if (cur != null) {
             if (T.now < pickAt) return;
             pickAt = T.now + T.pickMs;
-            int now = ap(cur.ssid).level; Net b = null;
-            for (Net n : new ArrayList<>(saved)) if (n != cur && n.on && joins(n) && ap(n.ssid).level >= now + STRONGER && (b == null || ap(n.ssid).level > ap(b.ssid).level)) b = n;
-            if (b != null) { cur = null; want = b; joinAt = T.now + 1000; }
+            T.AP a = ap(cur.ssid); int now = a.level; Net b = null; boolean poor = !a.gw || !a.net;
+            for (Net n : new ArrayList<>(saved)) if (n != cur && may(n) && joins(n) && (poor || ap(n.ssid).level >= now + STRONGER) && (b == null || ap(n.ssid).level > ap(b.ssid).level)) b = n;
+            if (b != null) { if (poor) noNet.put(cur, T.now + 600_000); cur = null; want = b; joinAt = T.now + 1000; }
             return;
         }
         if (T.now < joinAt) return;
@@ -64,7 +66,7 @@ public class WifiManager {
     public int addNetwork(WifiConfiguration c) { c.networkId = -1; return put(c); }
     public int updateNetwork(WifiConfiguration c) { return c.networkId < 0 ? -1 : put(c); }
     public boolean removeNetwork(int id) { if (cur != null && cur.id == id) cur = null; return saved.removeIf(n -> n.id == id); }
-    public boolean enableNetwork(int id, boolean connect) { Net t = null; for (Net n : saved) if (n.id == id) { t = n; n.on = true; }
+    public boolean enableNetwork(int id, boolean connect) { Net t = null; for (Net n : saved) if (n.id == id) { t = n; n.on = true; noNet.remove(n); }
         if (connect && t != null && cur != t) { from = cur; fromUntil = T.now + 1000; cur = null; want = t; joinAt = T.now + 3000; } return t != null; }
     public boolean disableNetwork(int id) { for (Net n : saved) if (n.id == id) { n.on = false;
         if (cur == n) { cur = null; joinAt = Math.max(joinAt, T.now + 1000); }

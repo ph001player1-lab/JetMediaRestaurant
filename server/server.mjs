@@ -796,6 +796,8 @@ function pinStatus() {
     got: ver ? devs.filter((d) => d.telemetry?.pin === ver).length : 0,
     // агент старше 0.1.12 не умеет получать PIN с сервера
     oldAgent: devs.filter((d) => !('pin' in (d.telemetry || {}))).map((d) => deviceName(d)),
+    // без ключа PIN не отправляем, как и пароли Wi-Fi
+    noKey: devs.filter((d) => ver && 'pin' in (d.telemetry || {}) && d.telemetry.pin !== ver && !keyed(d)).map((d) => deviceName(d)),
   };
 }
 function servicePinApi(method, b, me) {
@@ -1425,12 +1427,37 @@ function provisionEnv(q, host) {
     `WIFI_SSID=${shq(wifi?.ssid)}`, `WIFI_PASS=${shq(wifi?.pass)}`);
   return lines.join('\n') + '\n';
 }
-// Сколько планшетов ресторана уже получили свои сети из админки
+// Получил ли планшет сети из портала, а если нет — почему и что сделать (docs/AVIATION.md, разбор 22). Порядок важен: без нового
+// агента не поможет ключ, без ключа — ожидание
+const NETS_AGENT = 18; // с этой версии агент принимает список сетей
+function netsState(d, now = Date.now()) {
+  const wf = wifiFor(d), on = now - (d.lastSeen || 0) < ONLINE_MS, btn = '«Подготовить остальные» (вверху «Устройств»)';
+  const st = (k, text) => ({ k, text });
+  if (!wf.nets.length) return st('none', 'в портале для него сетей нет');
+  if (d.telemetry?.wifiV === wf.v) return st('ok', '✅ сети получил');
+  if (agentNum(d.telemetry) < NETS_AGENT) return st('agent', `⚠️ не получит: агент старый (${d.telemetry?.version || 'версия неизвестна'}) — нажмите «Обновить агент»`);
+  if (!keyed(d)) {
+    if (!d.restaurantId) return st('key', '🔑 не получит: нет ключа — сначала назначьте планшету ресторан');
+    if (!d.keyGrant) return st('key', `🔑 не получит: нет ключа — ${on ? '' : 'включите планшет и '}нажмите ${btn}`);
+    if (!on) return st('wait', '⏳ ключ и сети получит, когда планшет включат');
+    return st('wait', agentNum(d.telemetry) < HELP_AGENT ? '⏳ сначала обновится агент, потом придут ключ и сети'
+      : `⏳ ключ отправлен, ждём планшет: не выключайте его и не меняйте на нём сеть. Не пришёл за 10 минут — нажмите ${btn} ещё раз`);
+  }
+  return on ? st('soon', '⏳ получит в течение минуты') : st('off', '⏳ получит, когда планшет включат');
+}
+// Планшет стоит на сети, которой нет в портале, — откуда она
+function currentNote(d) {
+  const cur = String(d.telemetry?.wifi || ''), same = (x) => String(x || '').trim().toLowerCase() === cur.trim().toLowerCase();
+  if (!cur || cur.startsWith('<') || wifiFor(d).nets.some((n) => n.ssid === cur)) return '';
+  if (same(db.helpNet?.ssid)) return '📱 служебная сеть с телефона';
+  if (d.telemetry.backup?.ssid === cur) return '📶 открытая сеть: агент подключился сам, пока своей нет';
+  return '✋ этой сети нет в портале: её подключили на самом планшете, пароль порталу неизвестен. Нужна здесь — впишите её через «+ сеть»';
+}
+// Сколько планшетов ресторана уже получили свои сети из портала и что мешает остальным
 function wifiStatus(r) {
-  const devs = Object.values(db.devices).filter((d) => d.restaurantId === r.id);
-  const withNets = devs.filter((d) => wifiFor(d).v);
-  return { total: withNets.length, got: withNets.filter((d) => d.telemetry?.wifiV === wifiFor(d).v).length,
-    old: devs.filter((d) => !('wifiV' in (d.telemetry || {}))).length };
+  const l = Object.values(db.devices).filter((d) => d.restaurantId === r.id).map((d) => netsState(d).k).filter((k) => k !== 'none');
+  const n = (...ks) => l.filter((k) => ks.includes(k)).length;
+  return { total: l.length, got: n('ok'), old: n('agent'), key: n('key'), wait: n('wait', 'soon', 'off') };
 }
 const hoursText = (h) => (h ? `${hhmm(h.from)}–${h.to === 0 ? '24:00' : hhmm(h.to)}` : '');
 
@@ -5475,7 +5502,7 @@ function admin(method, p, b, me, q) {
     const r = db.restaurants[d.restaurantId], wf = wifiFor(d), edit = permOf(me, 'devices') === 'edit';
     return { own: netsPublic(d.wifiList, edit), restaurant: (r?.wifiList || []).map(({ ssid, primary }) => ({ ssid, primary })),
       fleet: db.fleetWifi.map(({ ssid, primary }) => ({ ssid, primary })), primary: wf.primary, nets: wf.nets.map(({ ssid, level }) => ({ ssid, level })),
-      got: !!wf.v && d.telemetry?.wifiV === wf.v, current: d.telemetry?.wifi || '', stats: d.telemetry?.nets || [], restName: r?.name || '' };
+      state: netsState(d), current: d.telemetry?.wifi || '', currentNote: currentNote(d), stats: d.telemetry?.nets || [], restName: r?.name || '' };
   }
   if (scope && (!scope.has(d.restaurantId) || (m[2] === 'assign' && b.restaurantId && !scope.has(b.restaurantId)))) throw fail(403, 'Нет доступа');
   if (method === 'DELETE' && !m[2]) { delete db.devices[d.id]; save(); return {}; }

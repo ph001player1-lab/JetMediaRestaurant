@@ -557,8 +557,8 @@ function fillRestFilter() {
 }
 // Готовы ли планшеты к смене пароля: новый агент, ключ и служебная сеть (сервер считает сам — d.ready)
 function renderReady() {
-  const l = devices.filter((d) => d.ready), n = (k) => l.filter((d) => d.ready === k).length, ok = n('ok'), left = l.length - ok;
-  const why = [[n('agent'), 'нужен новый агент'], [n('key'), 'ждут ключ'], [n('net'), 'получают служебную сеть']].filter(([k]) => k).map(([k, t]) => `${t}: ${k}`).join(', ');
+  const l = devices.filter((d) => d.ready), n = (k) => l.filter((d) => d.ready === k).length, ok = n('ok'), left = l.length - ok, sent = l.filter((d) => d.ready === 'key' && d.keyWait).length;
+  const why = [[n('agent'), 'нужен новый агент'], [n('key') - sent, 'нет ключа — нажмите «Подготовить остальные»'], [sent, 'ключ отправлен, ждём планшет'], [n('net'), 'получают служебную сеть']].filter(([k]) => k).map(([k, t]) => `${t}: ${k}`).join(', ');
   $('helpReady').innerHTML = l.length ? `— ${left ? `<b class="offline">готовы ${ok} из ${l.length}</b> <span class="hint">(${why})</span>` : `<b class="online">готовы все ${l.length}</b>`}` : '';
   const todo = l.filter((d) => d.ready === 'agent' || d.ready === 'key').length;
   $('helpPrep').hidden = !todo;
@@ -802,7 +802,7 @@ async function saveFleet() {
   if (r.error) return alert(r.error);
   $('fleetNetsBox').innerHTML = netsHtml('fleetNets', r.fleet || []);
   $('fleetInfo').textContent = r.fleet?.length ? `— ${r.fleet.map((n) => n.ssid + (n.primary ? ' (основная)' : '')).join(', ')}` : '— не заданы';
-  alert('Сохранено. Планшеты получат сети в течение 15 секунд.');
+  alert('Сохранено. Планшеты на связи получат сети в течение минуты, выключенные — когда их включат. Планшеты без ключа и со старым агентом не получат: для них кнопка «Подготовить остальные».');
 }
 // Окно «Wi-Fi» устройства: свои сети, унаследованные, какая основная, как работают сети на этом планшете
 let devWifiId = null;
@@ -817,8 +817,9 @@ function renderDevWifi(w, d) {
   const lvl = { device: 'этого планшета', restaurant: 'ресторана', fleet: 'всех планшетов' };
   const st = new Map((w.stats || []).map((x) => [x.ssid, x]));
   const q = (l) => (l >= -60 ? 'хороший' : l >= -70 ? 'средний' : l >= -80 ? 'слабый' : 'очень слабый');
-  $('devWifiBody').innerHTML = `<p><b>${esc(d.telemetry?.model || '')} ${esc(d.id)}</b>${w.restName ? ` · ${esc(w.restName)}` : ''} · сейчас: <b>${esc(w.current || 'не подключён')}</b>
-      · ${w.got ? '✅ сети получил' : w.nets.length ? '⏳ ещё не получил (агент 0.1.18+)' : 'сетей из админки нет'}</p>
+  $('devWifiBody').innerHTML = `<p><b>${esc(d.telemetry?.model || '')} ${esc(d.id)}</b>${w.restName ? ` · ${esc(w.restName)}` : ''} · агент ${esc(d.telemetry?.version || '?')}<br>
+      Сейчас: <b>${esc(w.current || 'не подключён')}</b>${w.currentNote ? `<br><small class="hint">${esc(w.currentNote)}</small>` : ''}<br>
+      Сети из портала: <span id="dNetsState">${esc(w.state.text)}</span></p>
     <b>Свои сети этого планшета</b> <small class="hint">— главнее сетей ресторана и всех планшетов</small>
     ${netsHtml('dNets', w.own || [])}
     <p style="margin-top:12px"><b>Итог — что получает планшет</b> · основная: <b>${esc(w.primary || 'нет — выбирает сам по сигналу и стабильности')}</b></p>
@@ -835,7 +836,7 @@ async function saveDevWifi() {
   const w = await api(`/api/devices/${encodeURIComponent(devWifiId)}/wifi`, 'POST', { list });
   if (w.error) return alert(w.error);
   renderDevWifi(w, devices.find((x) => x.id === devWifiId) || {});
-  alert('Сохранено. Планшет получит сети в течение 15 секунд.');
+  alert(`Сохранено. Сети из портала: ${w.state.text}`);
 }
 
 // Чужие открытые Wi-Fi как запасные при потере связи (по умолчанию — нет)
@@ -949,7 +950,7 @@ async function edit(id) {
   $('rHoursInfo').innerHTML = hoursInfoHtml(cur);
   $('rNetsBox').innerHTML = netsHtml('rNets', cur.wifiList || []);
   const ws = cur.wifiStatus;
-  $('rWifiInfo').innerHTML = ws && ws.total ? `Получили сеть: <b>${ws.got} из ${ws.total}</b> планшетов${ws.old ? ` · со старым агентом (не получат, пока не обновить): ${ws.old}` : ''}` : '';
+  $('rWifiInfo').innerHTML = ws && ws.total ? `Получили сеть: <b>${ws.got} из ${ws.total}</b> планшетов${ws.key ? ` · <span class="warn">без ключа: ${ws.key} — не получат, пока не нажать «Устройства» → «Подготовить остальные»</span>` : ''}${ws.old ? ` · <span class="warn">со старым агентом: ${ws.old} — не получат, пока не обновить</span>` : ''}${ws.wait ? ` · получат, когда выйдут на связь: ${ws.wait}` : ''}` : '';
   if (vers.instance === 'test') $('rWifiInfo').innerHTML += '<br>Это тестовая админка: Wi-Fi ресторана меняется в рабочей (app.jetmedia.dev).';
   // у админа может не быть доступа к «Рекламе» — тогда карточка открывается без её списков
   if (!ads.length) ads = await api('/api/ads').then((x) => (Array.isArray(x) ? x : []), () => []);
@@ -2258,6 +2259,7 @@ async function loadPin() {
        Получили новый PIN: <b>${st.got} из ${st.devices}</b> планшетов.`
     : '<b style="color:#c62828">Действует PIN, заданный при подготовке планшетов (по умолчанию 1234).</b> Смените его.')
     + (st.oldAgent.length ? `<br>Старый агент — PIN из админки не получат, пока агент не обновлён («Устройства» → «Обновить агент»): ${st.oldAgent.map(esc).join(', ')}` : '')
+    + (st.noKey?.length ? `<br>Без ключа — PIN не получат, пока не нажать «Устройства» → «Подготовить остальные»: ${st.noKey.map(esc).join(', ')}` : '')
     + (st.instance === 'test' ? '<br>Это тестовая админка: PIN меняется в рабочей (app.jetmedia.dev).' : '');
 }
 async function savePin() {

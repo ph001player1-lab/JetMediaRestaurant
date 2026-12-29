@@ -179,7 +179,7 @@ public class MainActivity extends Activity {
         load();
         schedulePoll();
         // выключенные «липкой» сетью — снова в выборе; держать начнём после первого ответа сервера
-        if (isOwner()) io.execute(() -> { migrateOpen(); release(); });
+        if (isOwner()) io.execute(() -> { migrateOpen(); migrateKnown(); release(); });
         // Сеть появилась, а на экране заглушка «Нет связи» — сразу загружаем страницу, не ждём повтора
         netCallback = new ConnectivityManager.NetworkCallback() {
             @Override
@@ -855,12 +855,46 @@ public class MainActivity extends Activity {
 
     private boolean onlyOne; // остальные сети отключены на время проверки
 
-    // Снова пустить Android ко всем сохранённым сетям (обрыв связи, перезапуск агента, конец проверки другой сети)
+    // Своя сеть — из админки, служебная или та, через которую сервер уже отвечал. Остальные сохранённые — чужие (розетка, лампа,
+    // сеть соседей): в обрыв Android садился на них и терял время, хотя интернета там нет (docs/AVIATION.md, разбор 21).
+    // Сами на чужую не ходим, пока нет другого выхода (tryBackup), но и не удаляем: вдруг её записал человек
+    private boolean isKnown(String ssid) { return adminNet(ssid) != null || isHelp(ssid) || names("okNets").contains(ssid); }
+
+    // Сервер ответил через эту сеть — теперь она своя
+    private void nowKnown(String ssid) {
+        if (ssid.isEmpty() || ssid.equals(lastKnown)) return;
+        java.util.Set<String> ok = names("okNets"), left = new java.util.LinkedHashSet<>();
+        List<WifiConfiguration> saved = wifi().getConfiguredNetworks();
+        if (saved != null) for (WifiConfiguration w : saved) if (ok.contains(nameOf(w))) left.add(nameOf(w)); // забытые сети не копим
+        else left.addAll(ok); // Android не дал список — ничего не забываем
+        left.add(ssid);
+        if (!left.equals(ok)) keep("okNets", left);
+        lastKnown = ssid;
+    }
+
+    private String lastKnown = "";
+
+    // До 0.1.27 свои сети не запоминали — один раз берём из статистики те, через которые сервер отвечал
+    private void migrateKnown() {
+        if (prefs.contains("okNets")) return;
+        java.util.Set<String> ok = new java.util.LinkedHashSet<>();
+        for (java.util.Iterator<String> it = stats().keys(); it.hasNext(); ) {
+            String ssid = it.next();
+            JSONArray h = stats().optJSONObject(ssid) == null ? null : stats().optJSONObject(ssid).optJSONArray("h");
+            for (int i = 0; h != null && i < h.length(); i++) if (h.optJSONArray(i) != null && h.optJSONArray(i).optInt(1) > 0) ok.add(ssid);
+        }
+        keep("okNets", ok);
+    }
+
+    // Снова пустить Android к своим сохранённым сетям (обрыв связи, перезапуск агента, конец проверки другой сети)
     private void release() {
         onlyOne = false;
         WifiManager wm = wifi();
         List<WifiConfiguration> saved = wm.getConfiguredNetworks();
-        if (saved != null) for (WifiConfiguration w : saved) wm.enableNetwork(w.networkId, false);
+        boolean known = false;
+        if (saved != null) for (WifiConfiguration w : saved) known |= isKnown(nameOf(w));
+        // чужие не включаем, но и не выключаем: вдруг человек как раз подключает планшет к новой сети
+        if (saved != null) for (WifiConfiguration w : saved) if (!known || isKnown(nameOf(w))) wm.enableNetwork(w.networkId, false);
         prefs.edit().remove("holdOff").remove("holdSsid").remove("holdId").remove("holdSince").apply();
         lastHoldAt = 0;
     }
@@ -897,6 +931,7 @@ public class MainActivity extends Activity {
                 boolean counted = everOk && outageFails >= 2 && outageWifi != null; // обрыв (не подъём сети после включения)
                 lastServerOk = now;
                 everOk = true;
+                nowKnown(curSsid());
                 fastPoll = false;
                 if (counted) recordOutage(outageWifi.optString("ssid"), outageStart); // — на счёт той сети
                 String main = primarySsid();
@@ -1010,6 +1045,7 @@ public class MainActivity extends Activity {
                 netLog(trialSsid, "", (help ? "служебная" : "запасная") + " сеть (сигнал " + trialLevel + " dBm): " + why
                         + (help && noJoin ? (wrongPassAt >= trialStart ? ", пароль раздачи не подошёл" : ", возможно, телефон занят другими планшетами") : "")
                         + " — ушёл, " + banText(rest) + " её не пробую");
+                if (!trialOurs && !isKnown(trialSsid)) wm.disableNetwork(trialId); // чужая не помогла — не оставаться на ней до утра
                 trialId = -1;
                 release();
                 wm.reconnect();
@@ -1234,17 +1270,17 @@ public class MainActivity extends Activity {
         trialUntil = now + TRIAL_MS;
         trialLevel = c.level;
         netLog(from, c.ssid, "нет связи с сервером " + fmtDown(now - lastServerOk) + " → "
-                + (trialOurs ? "открытая сеть (разрешено в админке)" : "сохранённая сеть") + ", сигнал " + c.level + " dBm, проверяю, отвечает ли сервер");
+                + (trialOurs ? "открытая сеть (разрешено в админке)" : isKnown(c.ssid) ? "сохранённая сеть" : "чужая сохранённая сеть, других нет") + ", сигнал " + c.level + " dBm, проверяю, отвечает ли сервер");
         return "запасная сеть «" + c.ssid + "»";
     }
 
-    // Порядок при обрыве: основная из админки, другие сохранённые, открытые
+    // Порядок при обрыве: основная из админки, другие свои, чужие сохранённые, открытые
     private int rank(Candidate c) {
-        return (c.ours ? 2 : c.ssid.equals(primarySsid()) ? 0 : 1) + (c.level < -85 ? 3 : 0);
+        return (c.ours ? 3 : c.ssid.equals(primarySsid()) ? 0 : isKnown(c.ssid) ? 1 : 2) + (c.level < -85 ? 4 : 0);
     }
 
     // Лучшая сеть рядом (кроме текущей и тех, что не прошли проверку за последний час). mainOnly — только
-    // сохранённые людьми (основные), иначе сначала сохранённые, потом открытые; среди равных — по силе сигнала
+    // свои (уйти с запасной, которая работает, на чужую — потерять связь), иначе сначала сохранённые, потом открытые; среди равных — по силе сигнала
     private Candidate pick(boolean allowOpen, boolean mainOnly) {
         WifiManager wm = wifi();
         wm.startScan();
@@ -1273,7 +1309,7 @@ public class MainActivity extends Activity {
                 if (q.equals(w.SSID)) { c = new Candidate(w.networkId, s.SSID, s.level, isOurs(w)); break; }
             }
             if (c == null && allowOpen && !mainOnly && !s.capabilities.matches(".*(WEP|PSK|EAP|SAE|OWE).*")) c = new Candidate(-1, s.SSID, s.level, true);
-            if (c == null || (mainOnly && c.ours)) continue;
+            if (c == null || (mainOnly && (c.ours || !isKnown(c.ssid)))) continue;
             boolean better = best == null || rank(c) < rank(best) || (rank(c) == rank(best) && c.level > best.level);
             if (better) best = c;
         }
